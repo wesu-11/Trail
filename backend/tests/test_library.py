@@ -334,3 +334,22 @@ def test_persistence_failure_rolls_back_replacement(
     stored = client.get(f"/api/v1/answers/{answer_id}")
     assert stored.status_code == 200
     assert stored.json()["verification_status"] == "verified"
+
+
+def test_document_and_chunks_share_embedding_metadata(client, bundle, db_session):
+    added = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert added.status_code == 200
+    paper_id = uuid.UUID(added.json()["paper_id"])
+
+    db_session.expire_all()
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper_id))
+    chunks = db_session.scalars(select(Chunk).where(Chunk.paper_id == paper_id)).all()
+    assert document is not None
+    assert len(chunks) == 2
+    for chunk in chunks:
+        assert chunk.embedding_model == document.embedding_model
+        assert chunk.embedding_revision == document.embedding_revision
+        assert chunk.embedding_dim == document.embedding_dim
+        assert chunk.embedding_normalized == document.embedding_normalized
+        assert chunk.index_version == document.index_version
+        assert chunk.chunking_version == document.chunking_version

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+import sys
 import threading
 import time
 import uuid
@@ -102,7 +103,32 @@ def _as_aware(value: datetime | None) -> datetime | None:
     return value
 
 
-def _ingestion_child(conn, fn, request: IngestionRequest) -> None:
+def _worker_context():
+    if sys.platform.startswith("linux"):
+        if "forkserver" in multiprocessing.get_all_start_methods():
+            return multiprocessing.get_context("forkserver")
+    return multiprocessing.get_context("spawn")
+
+
+def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
+    cancel_event = threading.Event()
+    request.cancel_event = cancel_event
+
+    def watch_for_cancel() -> None:
+        try:
+            while True:
+                message = control.recv()
+                if message == "cancel":
+                    cancel_event.set()
+                    return
+        except EOFError, OSError:
+            return
+
+    threading.Thread(
+        target=watch_for_cancel,
+        name="ingestion-cancel-listener",
+        daemon=True,
+    ).start()
     try:
         conn.send(("ok", fn(request)))
     except BaseException as exc:  # noqa: BLE001
@@ -111,20 +137,24 @@ def _ingestion_child(conn, fn, request: IngestionRequest) -> None:
         except BaseException:  # noqa: BLE001
             pass
     finally:
+        control.close()
         conn.close()
+
+
+def _finish_worker(process, on_finished) -> None:
+    process.join()
+    process.close()
+    on_finished()
 
 
 def _release_when_stopped(process, on_finished) -> None:
     if not process.is_alive():
-        on_finished()
+        _finish_worker(process, on_finished)
         return
 
-    def wait_for_exit() -> None:
-        process.join()
-        on_finished()
-
     threading.Thread(
-        target=wait_for_exit,
+        target=_finish_worker,
+        args=(process, on_finished),
         name="ingestion-reaper",
         daemon=True,
     ).start()
@@ -132,11 +162,14 @@ def _release_when_stopped(process, on_finished) -> None:
 
 def _stop_worker(
     process,
-    cancel_event,
+    cancel_sender,
     cancel_grace: float,
     kill_grace: float,
 ) -> None:
-    cancel_event.set()
+    try:
+        cancel_sender.send("cancel")
+    except BrokenPipeError, EOFError, OSError:
+        pass
     process.join(cancel_grace)
     if process.is_alive():
         process.terminate()
@@ -155,13 +188,12 @@ def _run_with_deadline(
     kill_grace_seconds: float,
     on_finished,
 ):
-    context = multiprocessing.get_context("fork")
+    context = _worker_context()
     receiver, sender = context.Pipe(duplex=False)
-    cancel_event = context.Event()
-    request.cancel_event = cancel_event
+    cancel_receiver, cancel_sender = context.Pipe(duplex=True)
     process = context.Process(
         target=_ingestion_child,
-        args=(sender, fn, request),
+        args=(sender, cancel_receiver, fn, request),
         name="ingestion-worker",
         daemon=True,
     )
@@ -170,16 +202,19 @@ def _run_with_deadline(
     except BaseException:
         receiver.close()
         sender.close()
+        cancel_receiver.close()
+        cancel_sender.close()
         on_finished()
         raise
     sender.close()
+    cancel_receiver.close()
 
     try:
         completed = receiver.poll(deadline_seconds)
         if not completed:
             _stop_worker(
                 process,
-                cancel_event,
+                cancel_sender,
                 cancel_grace_seconds,
                 kill_grace_seconds,
             )
@@ -195,7 +230,7 @@ def _run_with_deadline(
         except Exception as exc:
             _stop_worker(
                 process,
-                cancel_event,
+                cancel_sender,
                 cancel_grace_seconds,
                 kill_grace_seconds,
             )
@@ -211,6 +246,7 @@ def _run_with_deadline(
         return payload
     finally:
         receiver.close()
+        cancel_sender.close()
 
 
 class LibraryService:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import multiprocessing
 import uuid
 
 import pytest
@@ -12,7 +11,7 @@ from app.config import Settings
 from app.db import Base, create_engine_and_session_factory
 from app.main import create_app
 from app.models import Chunk
-from app.services.library_service import INGESTION_REGISTRY
+from app.services.library_service import INGESTION_REGISTRY, _worker_context
 from tests.fakes import FakeBundle
 
 
@@ -28,8 +27,7 @@ def settings(tmp_path) -> Settings:
 
 @pytest.fixture(scope="session")
 def mp_manager():
-    context = multiprocessing.get_context("fork")
-    with context.Manager() as manager:
+    with _worker_context().Manager() as manager:
         yield manager
 
 
