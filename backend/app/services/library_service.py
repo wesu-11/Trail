@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import multiprocessing
 import threading
 import time
 import uuid
@@ -10,11 +12,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.config import Settings
+from app.config import (
+    MINILM_EMBEDDING_DIM,
+    MINILM_EMBEDDING_MODEL,
+    Settings,
+)
 from app.discovery import normalize_external_id
 from app.errors import (
     AppError,
     BadRequestError,
+    IndexVersionMismatchError,
     PaperNotFoundError,
     PaperProcessingError,
     UpstreamTimeoutError,
@@ -36,38 +43,36 @@ from app.schemas.library import (
 )
 
 CHUNK_NAMESPACE = uuid.UUID("6f0f3e5c-2d4a-5b6e-8c9d-0a1b2c3d4e5f")
+logger = logging.getLogger("trail.ingestion")
 
 
 class IngestionDeadlineExceeded(Exception):
     pass
 
 
+class IngestionWorkerCrashed(Exception):
+    pass
+
+
 class IngestionRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._active: dict[uuid.UUID, threading.Event] = {}
+        self._active: set[uuid.UUID] = set()
 
-    def try_begin(self, paper_id: uuid.UUID) -> threading.Event | None:
+    def try_begin(self, paper_id: uuid.UUID) -> bool:
         with self._lock:
             if paper_id in self._active:
-                return None
-            event = threading.Event()
-            self._active[paper_id] = event
-            return event
+                return False
+            self._active.add(paper_id)
+            return True
 
     def end(self, paper_id: uuid.UUID) -> None:
         with self._lock:
-            self._active.pop(paper_id, None)
+            self._active.discard(paper_id)
 
     def is_active(self, paper_id: uuid.UUID) -> bool:
         with self._lock:
             return paper_id in self._active
-
-    def cancel(self, paper_id: uuid.UUID) -> None:
-        with self._lock:
-            event = self._active.get(paper_id)
-        if event is not None:
-            event.set()
 
     def wait_until_idle(self, paper_id: uuid.UUID, timeout: float) -> bool:
         deadline = time.monotonic() + timeout
@@ -97,37 +102,115 @@ def _as_aware(value: datetime | None) -> datetime | None:
     return value
 
 
+def _ingestion_child(conn, fn, request: IngestionRequest) -> None:
+    try:
+        conn.send(("ok", fn(request)))
+    except BaseException as exc:  # noqa: BLE001
+        try:
+            conn.send(("error", exc))
+        except BaseException:  # noqa: BLE001
+            pass
+    finally:
+        conn.close()
+
+
+def _release_when_stopped(process, on_finished) -> None:
+    if not process.is_alive():
+        on_finished()
+        return
+
+    def wait_for_exit() -> None:
+        process.join()
+        on_finished()
+
+    threading.Thread(
+        target=wait_for_exit,
+        name="ingestion-reaper",
+        daemon=True,
+    ).start()
+
+
+def _stop_worker(
+    process,
+    cancel_event,
+    cancel_grace: float,
+    kill_grace: float,
+) -> None:
+    cancel_event.set()
+    process.join(cancel_grace)
+    if process.is_alive():
+        process.terminate()
+        process.join(kill_grace)
+    if process.is_alive():
+        process.kill()
+        process.join(kill_grace)
+
+
 def _run_with_deadline(
     fn,
+    request: IngestionRequest,
     deadline_seconds: float,
     *,
-    cancel_event: threading.Event,
+    cancel_grace_seconds: float,
+    kill_grace_seconds: float,
     on_finished,
 ):
-    outcome: dict[str, Any] = {}
-    finished = threading.Event()
-
-    def runner() -> None:
-        try:
-            outcome["value"] = fn()
-        except BaseException as exc:  # noqa: BLE001
-            outcome["error"] = exc
-        finally:
-            finished.set()
-            on_finished()
-
-    thread = threading.Thread(
-        target=runner,
+    context = multiprocessing.get_context("fork")
+    receiver, sender = context.Pipe(duplex=False)
+    cancel_event = context.Event()
+    request.cancel_event = cancel_event
+    process = context.Process(
+        target=_ingestion_child,
+        args=(sender, fn, request),
         name="ingestion-worker",
         daemon=True,
     )
-    thread.start()
-    if not finished.wait(deadline_seconds):
-        cancel_event.set()
-        raise IngestionDeadlineExceeded()
-    if "error" in outcome:
-        raise outcome["error"]
-    return outcome["value"]
+    try:
+        process.start()
+    except BaseException:
+        receiver.close()
+        sender.close()
+        on_finished()
+        raise
+    sender.close()
+
+    try:
+        completed = receiver.poll(deadline_seconds)
+        if not completed:
+            _stop_worker(
+                process,
+                cancel_event,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+            raise IngestionDeadlineExceeded()
+        try:
+            status, payload = receiver.recv()
+        except EOFError as exc:
+            _release_when_stopped(process, on_finished)
+            raise IngestionWorkerCrashed(
+                "Ingestion worker exited without returning a result."
+            ) from exc
+        except Exception as exc:
+            _stop_worker(
+                process,
+                cancel_event,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+            raise IngestionWorkerCrashed(
+                "Ingestion worker returned an unreadable result."
+            ) from exc
+
+        process.join(kill_grace_seconds)
+        _release_when_stopped(process, on_finished)
+        if status == "error":
+            raise payload
+        return payload
+    finally:
+        receiver.close()
 
 
 class LibraryService:
@@ -156,6 +239,14 @@ class LibraryService:
         )
 
         if paper is not None and paper.status == "ready":
+            if paper.index_version != self.settings.index_version:
+                raise IndexVersionMismatchError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "paper_index_version": paper.index_version,
+                        "current_index_version": self.settings.index_version,
+                    }
+                )
             return self._build_add_response(paper, reused=True)
 
         if paper is not None and paper.status == "processing":
@@ -201,8 +292,7 @@ class LibraryService:
         elif discovered is not None:
             self._update_from_discovery(paper, discovered)
 
-        cancel_event = INGESTION_REGISTRY.try_begin(paper.id)
-        if cancel_event is None:
+        if not INGESTION_REGISTRY.try_begin(paper.id):
             self.session.rollback()
             raise PaperProcessingError(
                 details={
@@ -221,7 +311,7 @@ class LibraryService:
             INGESTION_REGISTRY.end(paper.id)
             raise
 
-        return self._process_paper(paper, cancel_event)
+        return self._process_paper(paper)
 
     def _create_paper(self, discovered) -> Paper:
         published = discovered.published
@@ -251,11 +341,7 @@ class LibraryService:
         paper.doi = discovered.doi or paper.doi
         paper.pdf_url = discovered.pdf_url or paper.pdf_url
 
-    def _process_paper(
-        self,
-        paper: Paper,
-        cancel_event: threading.Event,
-    ) -> AddPaperResponse:
+    def _process_paper(self, paper: Paper) -> AddPaperResponse:
         if not paper.pdf_url:
             INGESTION_REGISTRY.end(paper.id)
             return self._fail(
@@ -274,19 +360,19 @@ class LibraryService:
             authors=list(paper.authors or []),
             data_dir=self.settings.data_dir,
             deadline_seconds=self.settings.ingestion_deadline_seconds,
-            cancel_event=cancel_event,
         )
 
         started_at = time.perf_counter()
         try:
             result = _run_with_deadline(
-                lambda: self.services.rag.ingestion.process(request),
+                self.services.rag.ingestion.process,
+                request,
                 self.settings.ingestion_deadline_seconds,
-                cancel_event=cancel_event,
+                cancel_grace_seconds=self.settings.ingestion_cancel_grace_seconds,
+                kill_grace_seconds=self.settings.ingestion_kill_grace_seconds,
                 on_finished=lambda: INGESTION_REGISTRY.end(paper.id),
             )
         except IngestionDeadlineExceeded:
-            INGESTION_REGISTRY.cancel(paper.id)
             elapsed = int((time.perf_counter() - started_at) * 1000)
             self._fail(
                 paper,
@@ -324,6 +410,7 @@ class LibraryService:
                 ) from exc
             return response
         except Exception as exc:
+            logger.exception("Unexpected ingestion failure for paper %s", paper.id)
             elapsed = int((time.perf_counter() - started_at) * 1000)
             self._fail(
                 paper,
@@ -371,6 +458,24 @@ class LibraryService:
                 "No extractable text found in PDF.",
                 code="no_extractable_text",
             )
+        if result.embedding_model != MINILM_EMBEDDING_MODEL:
+            raise IngestionError(
+                "Only all-MiniLM-L6-v2 embeddings are supported.",
+                code="embedding_model_mismatch",
+                details={
+                    "expected": MINILM_EMBEDDING_MODEL,
+                    "actual": result.embedding_model,
+                },
+            )
+        if result.embedding_dim != MINILM_EMBEDDING_DIM:
+            raise IngestionError(
+                "Only 384-dimensional embeddings are supported.",
+                code="embedding_dimension_mismatch",
+                details={
+                    "expected": MINILM_EMBEDDING_DIM,
+                    "actual": result.embedding_dim,
+                },
+            )
         checks = (
             (
                 result.index_version,
@@ -416,6 +521,12 @@ class LibraryService:
                     code=code,
                     details={"expected": expected, "actual": actual},
                 )
+        indices = [draft.chunk_index for draft in result.chunks]
+        if len(set(indices)) != len(indices):
+            raise IngestionError(
+                "Ingestion returned duplicate chunk indices.",
+                code="duplicate_chunk_index",
+            )
         for draft in result.chunks:
             if len(draft.embedding) != result.embedding_dim:
                 raise IngestionError(
@@ -429,60 +540,153 @@ class LibraryService:
         request: IngestionRequest,
         result: IngestionResult,
     ) -> None:
-        self._invalidate_stale_answers(paper.id)
         existing = self.session.scalar(
-            select(Document).where(Document.paper_id == paper.id)
+            select(Document)
+            .options(selectinload(Document.chunks))
+            .where(Document.paper_id == paper.id)
         )
-        if existing is not None:
-            self.session.delete(existing)
+        if existing is not None and self._can_reuse(existing, result):
+            document = existing
+            self._apply_document(document, result)
+            self._sync_chunks(document, result)
+        else:
+            self._invalidate_stale_answers(paper.id)
+            if existing is not None:
+                self.session.delete(existing)
+                self.session.flush()
+            document = self._new_document(paper, request, result)
+            self.session.add(document)
             self.session.flush()
-
-        document = Document(
-            id=request.document_id,
-            paper_id=paper.id,
-            storage_path=result.storage_path,
-            content_hash=result.content_hash,
-            page_count=result.page_count,
-            references_json=result.references,
-            status="extracted",
-            extracted_at=_now(),
-        )
-        self.session.add(document)
-        self.session.flush()
-
-        for draft in result.chunks:
-            chunk_id = uuid.uuid5(CHUNK_NAMESPACE, f"{document.id}:{draft.chunk_index}")
-            self.session.add(
-                Chunk(
-                    id=chunk_id,
-                    document_id=document.id,
-                    paper_id=paper.id,
-                    chunk_index=draft.chunk_index,
-                    section_path=draft.section_path,
-                    section_level=draft.section_level,
-                    page_start=draft.page_start,
-                    page_end=draft.page_end,
-                    char_start=draft.char_start,
-                    char_end=draft.char_end,
-                    token_count=draft.token_count,
-                    text=draft.text,
-                    embedding=draft.embedding,
-                    embedding_model=result.embedding_model,
-                    embedding_revision=result.embedding_revision,
-                    embedding_dim=result.embedding_dim,
-                    embedding_normalized=result.embedding_normalized,
-                    index_version=result.index_version,
-                    chunking_version=result.chunking_version,
-                    quality_flags=draft.quality_flags,
-                    metadata_json=draft.metadata,
-                )
-            )
+            for draft in result.chunks:
+                self.session.add(self._new_chunk(document, paper, draft, result))
 
         paper.status = "ready"
         paper.error = None
         paper.index_version = result.index_version
         paper.processing_started_at = None
         self.session.commit()
+
+    def _can_reuse(self, document: Document, result: IngestionResult) -> bool:
+        if document.status != "extracted":
+            return False
+        if document.content_hash != result.content_hash:
+            return False
+        configuration = (
+            document.parser_name == (result.parser_name or "unknown"),
+            document.parser_version == (result.parser_version or "unknown"),
+            document.embedding_model == result.embedding_model,
+            document.embedding_revision == result.embedding_revision,
+            document.embedding_dim == result.embedding_dim,
+            document.embedding_normalized == result.embedding_normalized,
+            document.chunking_version == result.chunking_version,
+            document.index_version == result.index_version,
+        )
+        if not all(configuration):
+            return False
+        chunks = sorted(document.chunks, key=lambda item: item.chunk_index)
+        if len(chunks) != len(result.chunks):
+            return False
+        for chunk, draft in zip(chunks, result.chunks, strict=True):
+            if chunk.chunk_index != draft.chunk_index or chunk.text != draft.text:
+                return False
+        return True
+
+    def _apply_document(
+        self,
+        document: Document,
+        result: IngestionResult,
+    ) -> None:
+        document.storage_path = result.storage_path
+        document.page_count = result.page_count
+        document.references_json = result.references
+        document.parser_name = result.parser_name or "unknown"
+        document.parser_version = result.parser_version or "unknown"
+        document.warnings = list(result.warnings)
+        document.embedding_model = result.embedding_model
+        document.embedding_revision = result.embedding_revision
+        document.embedding_dim = result.embedding_dim
+        document.embedding_normalized = result.embedding_normalized
+        document.chunking_version = result.chunking_version
+        document.index_version = result.index_version
+        document.status = "extracted"
+        document.extracted_at = _now()
+
+    def _sync_chunks(
+        self,
+        document: Document,
+        result: IngestionResult,
+    ) -> None:
+        chunks = {chunk.chunk_index: chunk for chunk in document.chunks}
+        for draft in result.chunks:
+            chunk = chunks[draft.chunk_index]
+            chunk.section_path = draft.section_path
+            chunk.section_level = draft.section_level
+            chunk.page_start = draft.page_start
+            chunk.page_end = draft.page_end
+            chunk.char_start = draft.char_start
+            chunk.char_end = draft.char_end
+            chunk.token_count = draft.token_count
+            chunk.embedding = draft.embedding
+            chunk.embedding_model = result.embedding_model
+            chunk.embedding_revision = result.embedding_revision
+            chunk.embedding_dim = result.embedding_dim
+            chunk.embedding_normalized = result.embedding_normalized
+            chunk.index_version = result.index_version
+            chunk.chunking_version = result.chunking_version
+            chunk.quality_flags = draft.quality_flags
+            chunk.metadata_json = draft.metadata
+
+    def _new_document(
+        self,
+        paper: Paper,
+        request: IngestionRequest,
+        result: IngestionResult,
+    ) -> Document:
+        return Document(
+            id=request.document_id,
+            paper_id=paper.id,
+            storage_path=result.storage_path,
+            content_hash=result.content_hash,
+            page_count=result.page_count,
+            references_json=result.references,
+            parser_name=result.parser_name or "unknown",
+            parser_version=result.parser_version or "unknown",
+            warnings=list(result.warnings),
+            embedding_model=result.embedding_model,
+            embedding_revision=result.embedding_revision,
+            embedding_dim=result.embedding_dim,
+            embedding_normalized=result.embedding_normalized,
+            chunking_version=result.chunking_version,
+            index_version=result.index_version,
+            status="extracted",
+            extracted_at=_now(),
+        )
+
+    def _new_chunk(self, document, paper, draft, result) -> Chunk:
+        chunk_id = uuid.uuid5(CHUNK_NAMESPACE, f"{document.id}:{draft.chunk_index}")
+        return Chunk(
+            id=chunk_id,
+            document_id=document.id,
+            paper_id=paper.id,
+            chunk_index=draft.chunk_index,
+            section_path=draft.section_path,
+            section_level=draft.section_level,
+            page_start=draft.page_start,
+            page_end=draft.page_end,
+            char_start=draft.char_start,
+            char_end=draft.char_end,
+            token_count=draft.token_count,
+            text=draft.text,
+            embedding=draft.embedding,
+            embedding_model=result.embedding_model,
+            embedding_revision=result.embedding_revision,
+            embedding_dim=result.embedding_dim,
+            embedding_normalized=result.embedding_normalized,
+            index_version=result.index_version,
+            chunking_version=result.chunking_version,
+            quality_flags=draft.quality_flags,
+            metadata_json=draft.metadata,
+        )
 
     def _invalidate_stale_answers(self, paper_id: uuid.UUID) -> None:
         answers = self.session.scalars(
@@ -512,12 +716,6 @@ class LibraryService:
         stored = self.session.get(Paper, paper.id)
         if stored is None:
             raise PaperNotFoundError(details={"paper_id": str(paper.id)})
-        self._invalidate_stale_answers(stored.id)
-        document = self.session.scalar(
-            select(Document).where(Document.paper_id == stored.id)
-        )
-        if document is not None:
-            self.session.delete(document)
         stored.status = "failed"
         stored.error = f"{code}: {message}" if code else message
         stored.processing_started_at = None
@@ -602,6 +800,9 @@ class LibraryService:
                 status=document.status,
                 page_count=document.page_count,
                 content_hash=document.content_hash,
+                parser_name=document.parser_name,
+                parser_version=document.parser_version,
+                warnings=list(document.warnings or []),
                 extracted_at=document.extracted_at,
                 error=document.error,
             )

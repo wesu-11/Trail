@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import date
 
 from app.interfaces import (
@@ -57,16 +58,21 @@ class FakeDiscovery:
 
 
 class FakeIngestion:
-    def __init__(self, settings=None) -> None:
+    def __init__(self, settings=None, manager=None) -> None:
         self.settings = settings
-        self.calls: list[IngestionRequest] = []
+        self.calls = manager.list() if manager else []
         self.error: Exception | None = None
         self.chunk_count = 2
         self.delay = 0.0
         self.honor_cancel = True
         self.metadata: dict[str, object] = {}
-        self.started = threading.Event()
-        self.finished = threading.Event()
+        self.content_hash = "a" * 64
+        self.warnings: list[str] = []
+        self.parser_name = "fake-parser"
+        self.parser_version = "1.0"
+        self.duplicate_chunk_index = False
+        self.started = manager.Event() if manager else threading.Event()
+        self.finished = manager.Event() if manager else threading.Event()
         self.finished.set()
 
     def _metadata(self, name: str, default):
@@ -77,7 +83,7 @@ class FakeIngestion:
         return getattr(self.settings, name)
 
     def process(self, request: IngestionRequest) -> IngestionResult:
-        self.calls.append(request)
+        self.calls.append(replace(request, cancel_event=None))
         self.finished.clear()
         self.started.set()
         try:
@@ -98,9 +104,10 @@ class FakeIngestion:
             embedding_dim = self._metadata("embedding_dim", 384)
             chunks = []
             for index in range(self.chunk_count):
+                chunk_index = 0 if self.duplicate_chunk_index else index
                 chunks.append(
                     {
-                        "chunk_index": index,
+                        "chunk_index": chunk_index,
                         "text": SAMPLE_TEXT,
                         "embedding": [0.01] * embedding_dim,
                         "section_path": "3 Method",
@@ -116,26 +123,24 @@ class FakeIngestion:
                 )
             return IngestionResult(
                 storage_path=f"/data/{request.external_id}.pdf",
-                content_hash="a" * 64,
+                content_hash=self.content_hash,
                 chunks=[_chunk(chunk) for chunk in chunks],
-                embedding_model=self._metadata(
-                    "embedding_model", "all-MiniLM-L6-v2"
-                ),
+                embedding_model=self._metadata("embedding_model", "all-MiniLM-L6-v2"),
                 embedding_revision=self._metadata(
                     "embedding_revision", "test-revision"
                 ),
                 embedding_dim=embedding_dim,
-                embedding_normalized=self._metadata(
-                    "embedding_normalized", True
-                ),
+                embedding_normalized=self._metadata("embedding_normalized", True),
                 index_version=self._metadata(
                     "index_version", "minilm-l6-v2__dim384__chunk-v1"
                 ),
                 chunking_version=self._metadata("chunking_version", "v1"),
                 page_count=8,
                 references=["Reference one", "Reference two"],
-                warnings=[],
+                warnings=list(self.warnings),
                 processing_time_ms=250,
+                parser_name=self.parser_name,
+                parser_version=self.parser_version,
             )
         finally:
             self.finished.set()
@@ -286,9 +291,9 @@ class FakeValidator:
 
 
 class FakeBundle:
-    def __init__(self, settings=None) -> None:
+    def __init__(self, settings=None, manager=None) -> None:
         self.discovery = FakeDiscovery()
-        self.ingestion = FakeIngestion(settings)
+        self.ingestion = FakeIngestion(settings, manager)
         self.retriever = FakeRetriever()
         self.context_builder = FakeContextBuilder()
         self.generator = FakeGenerator()

@@ -72,6 +72,10 @@ class Chunk(Base):
             "document_id", "chunk_index", name="uq_chunks_document_id_chunk_index"
         ),
         CheckConstraint("embedding_dim = 384", name="embedding_dim"),
+        CheckConstraint(
+            "embedding_model = 'all-MiniLM-L6-v2'",
+            name="embedding_model",
+        ),
         Index("ix_chunks_paper_id", "paper_id"),
         Index("ix_chunks_document_id", "document_id"),
         Index("ix_chunks_paper_id_index_version", "paper_id", "index_version"),

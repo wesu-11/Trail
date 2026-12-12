@@ -5,10 +5,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
+    SmallInteger,
     String,
     Text,
     Uuid,
@@ -34,6 +36,15 @@ class Document(Base):
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     page_count: Mapped[int | None] = mapped_column(Integer)
     references_json: Mapped[list[Any] | None] = mapped_column(JSONBType)
+    parser_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    warnings: Mapped[list[str]] = mapped_column(JSONBType, nullable=False, default=list)
+    embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
+    embedding_revision: Mapped[str] = mapped_column(String(255), nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    embedding_normalized: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    chunking_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    index_version: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="stored")
     error: Mapped[str | None] = mapped_column(Text)
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -51,5 +62,10 @@ class Document(Base):
         CheckConstraint(
             "status IN ('stored', 'extracted', 'failed')",
             name="status",
+        ),
+        CheckConstraint("embedding_dim = 384", name="embedding_dim"),
+        CheckConstraint(
+            "embedding_model = 'all-MiniLM-L6-v2'",
+            name="embedding_model",
         ),
     )

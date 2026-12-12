@@ -17,3 +17,4 @@ class ErrorResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+    services: dict[str, str] = {}

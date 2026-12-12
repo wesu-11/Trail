@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MINILM_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+MINILM_EMBEDDING_DIM = 384
 
 _VERSION_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -58,13 +62,15 @@ class Settings(BaseSettings):
     arxiv_max_retries: int = 2
 
     ingestion_deadline_seconds: float = 120.0
+    ingestion_cancel_grace_seconds: float = 0.25
+    ingestion_kill_grace_seconds: float = 1.0
     processing_stale_seconds: float = 600.0
 
     retrieval_candidate_limit: int = 10
 
-    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
     embedding_revision: str = "unknown"
-    embedding_dim: int = 384
+    embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"
     chunking_version: str = "v1"

@@ -113,6 +113,8 @@ class IngestionResult:
     references: list[Any] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     processing_time_ms: int | None = None
+    parser_name: str | None = None
+    parser_version: str | None = None
 
 
 @runtime_checkable

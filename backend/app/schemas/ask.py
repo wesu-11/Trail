@@ -29,7 +29,7 @@ class AskCitation(BaseModel):
     page_start: int | None = None
     page_end: int | None = None
     quote: str
-    support_status: Literal["verified", "unsupported"] = "verified"
+    support_status: Literal["verified", "unsupported"]
 
 
 class AskResponse(BaseModel):

@@ -62,7 +62,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "status IN ('processing', 'ready', 'failed')",
-            name="ck_papers_status",
+            name="status",
         ),
         sa.PrimaryKeyConstraint("id", name="pk_papers"),
         sa.UniqueConstraint(
@@ -92,7 +92,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "status IN ('stored', 'extracted', 'failed')",
-            name="ck_documents_status",
+            name="status",
         ),
         sa.ForeignKeyConstraint(
             ["paper_id"],
@@ -133,7 +133,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.CheckConstraint("embedding_dim = 384", name="ck_chunks_embedding_dim"),
+        sa.CheckConstraint("embedding_dim = 384", name="embedding_dim"),
         sa.ForeignKeyConstraint(
             ["document_id"],
             ["documents.id"],
@@ -205,7 +205,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "verification_status IN ('verified', 'partial', 'insufficient', 'failed')",
-            name="ck_answers_verification_status",
+            name="verification_status",
         ),
         sa.ForeignKeyConstraint(
             ["query_id"],
@@ -240,7 +240,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "support_status IN ('verified', 'unsupported')",
-            name="ck_citations_support_status",
+            name="support_status",
         ),
         sa.ForeignKeyConstraint(
             ["answer_id"],

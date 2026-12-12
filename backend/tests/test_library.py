@@ -4,9 +4,11 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from app.interfaces import IngestionError
-from app.models import Paper
+from app.models import Chunk, Document, Paper
+from app.services.library_service import LibraryService
 
 
 def test_add_paper_processes_and_persists(client, bundle, db_session, settings):
@@ -131,9 +133,7 @@ def test_add_paper_normalizes_url_and_reuses(client, bundle, db_session):
     paper = db_session.get(Paper, uuid.UUID(body["paper_id"]))
     assert paper.external_id == "2401.00001"
 
-    again = client.post(
-        "/api/v1/library/papers", json={"external_id": "2401.00001"}
-    )
+    again = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
     assert again.status_code == 200
     assert again.json()["reused"] is True
     assert len(bundle.ingestion.calls) == 1
@@ -158,9 +158,7 @@ def test_ingestion_metadata_mismatch_marks_failed(
     client, bundle, db_session, field, value, code
 ):
     bundle.ingestion.metadata[field] = value
-    response = client.post(
-        "/api/v1/library/papers", json={"external_id": "2401.00001"}
-    )
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "failed"
@@ -175,3 +173,164 @@ def test_get_paper_does_not_expose_storage_path(client, ready_paper):
     detail = client.get(f"/api/v1/library/papers/{ready_paper['paper_id']}")
     assert detail.status_code == 200
     assert "storage_path" not in detail.json()["document"]
+
+
+def test_add_ready_paper_with_stale_index_returns_422(
+    client, ready_paper, bundle, db_session
+):
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.index_version = "other-index"
+    db_session.commit()
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "index_version_mismatch"
+    assert error["details"]["paper_id"] == ready_paper["paper_id"]
+    assert len(bundle.ingestion.calls) == 1
+
+
+def test_reprocessing_unchanged_content_reuses_ids_and_answers(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.status = "failed"
+    db_session.commit()
+    original_chunk_ids = db_session.scalars(
+        select(Chunk.id).where(Chunk.paper_id == paper.id)
+    ).all()
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["document_id"] == ready_paper["document_id"]
+
+    db_session.expire_all()
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    assert document.id == uuid.UUID(ready_paper["document_id"])
+    current_chunk_ids = db_session.scalars(
+        select(Chunk.id).where(Chunk.paper_id == paper.id)
+    ).all()
+    assert set(current_chunk_ids) == set(original_chunk_ids)
+
+    stored = client.get(f"/api/v1/answers/{answer_id}")
+    assert stored.status_code == 200
+    assert stored.json()["verification_status"] == "verified"
+
+
+def test_failed_reprocessing_preserves_existing_document_and_answer(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.status = "failed"
+    bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
+    db_session.commit()
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["document_id"] == ready_paper["document_id"]
+    assert body["chunk_count"] == 2
+
+    db_session.expire_all()
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    assert document is not None
+    assert document.id == uuid.UUID(ready_paper["document_id"])
+    stored = client.get(f"/api/v1/answers/{answer_id}")
+    assert stored.json()["verification_status"] == "verified"
+
+
+def test_duplicate_chunk_indices_are_rejected_before_persistence(
+    client, bundle, db_session
+):
+    bundle.ingestion.duplicate_chunk_index = True
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"].startswith("duplicate_chunk_index:")
+    assert body["chunk_count"] == 0
+    assert db_session.scalar(select(Document)) is None
+
+
+def test_get_paper_exposes_parser_metadata_and_warnings(client, bundle):
+    bundle.ingestion.parser_name = "pymupdf"
+    bundle.ingestion.parser_version = "1.24"
+    bundle.ingestion.warnings = ["toc_missing"]
+
+    added = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert added.status_code == 200
+    detail = client.get(f"/api/v1/library/papers/{added.json()['paper_id']}")
+    assert detail.status_code == 200
+    document = detail.json()["document"]
+    assert document["parser_name"] == "pymupdf"
+    assert document["parser_version"] == "1.24"
+    assert document["warnings"] == ["toc_missing"]
+    assert "storage_path" not in document
+
+
+def test_persistence_failure_rolls_back_replacement(
+    client, ready_paper, bundle, db_session, monkeypatch
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+    original_chunk_ids = db_session.scalars(
+        select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+    ).all()
+
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.status = "failed"
+    bundle.ingestion.content_hash = "b" * 64
+    db_session.commit()
+
+    def fail_persistence(self, document, paper, draft, result):
+        raise RuntimeError("persistence boom")
+
+    monkeypatch.setattr(LibraryService, "_new_chunk", fail_persistence)
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "persistence_failed"
+
+    db_session.expire_all()
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    assert document is not None
+    assert document.id == uuid.UUID(ready_paper["document_id"])
+    current_chunk_ids = db_session.scalars(
+        select(Chunk.id).where(Chunk.paper_id == paper.id)
+    ).all()
+    assert set(current_chunk_ids) == set(original_chunk_ids)
+
+    stored = client.get(f"/api/v1/answers/{answer_id}")
+    assert stored.status_code == 200
+    assert stored.json()["verification_status"] == "verified"

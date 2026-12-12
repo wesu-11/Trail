@@ -17,6 +17,7 @@ from app.errors import (
 )
 from app.interfaces import (
     ANSWER_SCHEMA,
+    ClaimResult,
     PipelineError,
     RetrievedChunk,
     ValidatedCitation,
@@ -157,9 +158,7 @@ class QAService:
 
         answer_text = answer.answer_text
         verification_status = answer.verification_status
-        insufficient_evidence = bool(
-            answer_json.get("insufficient_evidence", False)
-        )
+        insufficient_evidence = bool(answer_json.get("insufficient_evidence", False))
         if stale:
             verification_status = "failed"
             insufficient_evidence = True
@@ -211,34 +210,118 @@ class QAService:
         paper: Paper,
     ) -> ValidationResult:
         candidate_map = {
-            chunk.chunk_id: chunk
-            for chunk in candidates
-            if chunk.paper_id == paper.id
+            chunk.chunk_id: chunk for chunk in candidates if chunk.paper_id == paper.id
         }
-        citations = [
-            citation
-            for citation in validation.citations
-            if citation.chunk_id in candidate_map and citation.quote.strip()
-        ]
         warnings = list(validation.warnings)
-        if len(citations) != len(validation.citations):
-            warnings.append("invalid_citations_dropped")
-        verified = [
-            citation
-            for citation in citations
-            if citation.support_status == "verified"
-        ]
-        if validation.verification_status in {"verified", "partial"} and not verified:
+        dropped = validation.dropped_claim_count
+        if validation.verification_status == "failed":
+            return ValidationResult(
+                answer_text=validation.answer_text,
+                verification_status="failed",
+                insufficient_evidence=True,
+                claims=[],
+                citations=[],
+                warnings=warnings,
+                dropped_claim_count=dropped,
+            )
+        if (
+            validation.insufficient_evidence
+            or validation.verification_status == "insufficient"
+        ):
+            if validation.claims or validation.citations:
+                warnings.append("inconsistent_insufficient_evidence")
             return ValidationResult(
                 answer_text=INSUFFICIENT_MESSAGE,
                 verification_status="insufficient",
                 insufficient_evidence=True,
-                claims=validation.claims,
+                claims=[],
                 citations=[],
-                warnings=[*warnings, "no_verified_citations"],
-                dropped_claim_count=validation.dropped_claim_count,
+                warnings=warnings,
+                dropped_claim_count=dropped,
             )
-        return replace(validation, citations=citations, warnings=warnings)
+
+        citations_by_claim: dict[int, list[ValidatedCitation]] = {}
+        for citation in validation.citations:
+            if citation.support_status != "verified":
+                continue
+            chunk = candidate_map.get(citation.chunk_id)
+            if chunk is None:
+                warnings.append("invalid_citations_dropped")
+                continue
+            if not citation.quote or citation.quote not in chunk.text:
+                warnings.append("invalid_citations_dropped")
+                continue
+            citations_by_claim.setdefault(citation.claim_index, []).append(citation)
+
+        accepted_claims: list[ClaimResult] = []
+        accepted_citations: list[ValidatedCitation] = []
+        for claim_index, claim in enumerate(validation.claims):
+            citations = citations_by_claim.get(claim_index, [])
+            if not claim.verified:
+                dropped += 1
+                continue
+            if len(citations) != 1:
+                dropped += 1
+                reason = (
+                    "multiple_verified_citations"
+                    if citations
+                    else "missing_verified_citation"
+                )
+                warnings.append(reason)
+                continue
+            citation = citations[0]
+            chunk = candidate_map[citation.chunk_id]
+            accepted_claims.append(
+                ClaimResult(
+                    text=claim.text,
+                    chunk_id=citation.chunk_id,
+                    verified=True,
+                )
+            )
+            accepted_citations.append(self._locate_citation(citation, chunk))
+
+        if not accepted_claims:
+            warnings.append("no_valid_claims")
+            return ValidationResult(
+                answer_text=INSUFFICIENT_MESSAGE,
+                verification_status="insufficient",
+                insufficient_evidence=True,
+                claims=[],
+                citations=[],
+                warnings=warnings,
+                dropped_claim_count=dropped,
+            )
+
+        status = (
+            "verified" if len(accepted_claims) == len(validation.claims) else "partial"
+        )
+        return ValidationResult(
+            answer_text=validation.answer_text,
+            verification_status=status,
+            insufficient_evidence=False,
+            claims=accepted_claims,
+            citations=accepted_citations,
+            warnings=warnings,
+            dropped_claim_count=dropped,
+        )
+
+    def _locate_citation(
+        self,
+        citation: ValidatedCitation,
+        chunk: RetrievedChunk,
+    ) -> ValidatedCitation:
+        offset = chunk.text.find(citation.quote)
+        char_start = citation.char_start
+        char_end = citation.char_end
+        if offset >= 0 and chunk.char_start is not None:
+            char_start = chunk.char_start + offset
+            char_end = char_start + len(citation.quote)
+        return replace(
+            citation,
+            support_status="verified",
+            char_start=char_start,
+            char_end=char_end,
+        )
 
     def _insufficient_validation(self) -> ValidationResult:
         return ValidationResult(
@@ -287,9 +370,7 @@ class QAService:
             chunking_version=self.settings.chunking_version,
             verification_status=validation.verification_status,
             retrieved_chunk_ids=[
-                chunk.chunk_id
-                for chunk in candidates
-                if chunk.paper_id == paper.id
+                chunk.chunk_id for chunk in candidates if chunk.paper_id == paper.id
             ],
             latency_ms=latency_ms,
         )
@@ -297,9 +378,7 @@ class QAService:
         self.session.flush()
 
         candidate_map = {
-            chunk.chunk_id: chunk
-            for chunk in candidates
-            if chunk.paper_id == paper.id
+            chunk.chunk_id: chunk for chunk in candidates if chunk.paper_id == paper.id
         }
         seen: set[tuple[int, uuid.UUID]] = set()
         for citation in validation.citations:
@@ -333,9 +412,7 @@ class QAService:
         latency_ms: int,
     ) -> AskResponse:
         chunk_map = {
-            chunk.chunk_id: chunk
-            for chunk in candidates
-            if chunk.paper_id == paper.id
+            chunk.chunk_id: chunk for chunk in candidates if chunk.paper_id == paper.id
         }
         citations = [
             self._citation(citation, chunk_map, paper.title)
