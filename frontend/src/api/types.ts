@@ -42,12 +42,23 @@ export interface DiscoveryParams {
   offset?: number
 }
 
+/**
+ * An author as the backend may return it: a plain display string, or a simple
+ * object (arXiv metadata is name-based; `given`/`family` are accepted because
+ * the contract only commits to "authors (may be empty)"). Normalized for
+ * display by `lib/authors.ts`.
+ */
+export type Author =
+  | string
+  | { name: string }
+  | { given?: string; family?: string }
+
 export interface DiscoveryItem {
   /** Normalized arXiv ID, e.g. "2401.00001". Not the internal database key. */
   external_id: string
   title: string
   /** May be empty. */
-  authors: string[]
+  authors: Author[]
   published?: string | null
   abstract?: string | null
   /** Required. */
@@ -149,7 +160,7 @@ export interface PaperDetail {
   // Paper metadata
   source?: string
   external_id?: string
-  authors?: string[]
+  authors?: Author[]
   abstract?: string | null
   published?: string | null
   year?: number | null

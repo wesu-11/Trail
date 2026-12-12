@@ -41,6 +41,31 @@ describe('PaperPage: overview', () => {
     expect(screen.getByText('arXiv abs ↗')).toBeInTheDocument()
   })
 
+  it('normalizes author strings and objects on the detail page', async () => {
+    const base = fastMock()
+    const { paper_id } = await base.addLibraryPaper('1706.03762')
+    const api = {
+      ...base,
+      getPaper: async (id: string) => {
+        const paper = await base.getPaper(id)
+        return {
+          ...paper,
+          authors: [
+            'Ashish Vaswani',
+            { name: 'Noam Shazeer' },
+            { given: 'Niki', family: 'Parmar' },
+            '  ',
+          ],
+        }
+      },
+    }
+    renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
+
+    expect(
+      await screen.findByText('Ashish Vaswani, Noam Shazeer, Niki Parmar'),
+    ).toBeInTheDocument()
+  })
+
   it('lists references in the References tab', async () => {
     await openReadyPaper()
     const user = userEvent.setup()
@@ -121,10 +146,8 @@ describe('PaperPage: ask and citations', () => {
 
     const answer = await screen.findByTestId('answer-view')
     expect(within(answer).getByText('Verified answer')).toBeInTheDocument()
-    expect(screen.getByTestId('answer-text')).toHaveTextContent('1')
-
-    // Clickable citation marker scrolls to and highlights the source card.
-    await user.click(screen.getByRole('button', { name: 'Show source 1' }))
+    // Trail's sources are a separate numbered list, not markers parsed from prose.
+    await user.click(screen.getByRole('button', { name: 'Go to source 1' }))
     const card = screen.getByTestId('evidence-card-1')
     expect(card.className).toContain('bg-indigo-400')
     expect(card).toHaveTextContent('4 Results')
@@ -151,7 +174,7 @@ describe('PaperPage: ask and citations', () => {
     const callout = await screen.findByTestId('insufficient-answer')
     expect(callout).toHaveTextContent('Insufficient evidence')
     expect(callout).toHaveTextContent('could not find enough evidence')
-    expect(screen.queryByRole('button', { name: /Show source/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Go to source/ })).not.toBeInTheDocument()
   })
 
   it('shows an error banner when the provider fails', async () => {

@@ -40,12 +40,17 @@ export interface TrailApi {
   getAnswer(answerId: string): Promise<AskResponse>
 }
 
-/** One client instance per mode so mock state and connections stay stable. */
-let cached: { mode: ApiMode; api: TrailApi } | null = null
+/**
+ * One long-lived client per mode. Keeping both instances (instead of only the
+ * active one) means switching Mock ↔ Real and back preserves the mock's
+ * in-memory library, answers and processing state.
+ */
+const clients: Partial<Record<ApiMode, TrailApi>> = {}
 
 export function getApi(mode: ApiMode = getApiMode()): TrailApi {
-  if (cached && cached.mode === mode) return cached.api
+  const existing = clients[mode]
+  if (existing) return existing
   const api: TrailApi = mode === 'real' ? createHttpClient() : createMockClient()
-  cached = { mode, api }
+  clients[mode] = api
   return api
 }

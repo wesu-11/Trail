@@ -48,14 +48,14 @@ function renderAnswer(response: AskResponse, paperUrl?: string) {
 }
 
 describe('AnswerView', () => {
-  it('renders a verified answer with clickable citation markers', async () => {
+  it('renders a verified answer with a numbered source list', async () => {
     const user = userEvent.setup()
     renderAnswer(verifiedAnswer)
 
     expect(screen.getByText('Verified answer')).toBeInTheDocument()
     expect(screen.getByTestId('answer-text')).toHaveTextContent('0.5 dropout rate')
 
-    const marker = screen.getByRole('button', { name: 'Show source 1' })
+    const marker = screen.getByRole('button', { name: 'Go to source 1' })
     const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView')
     await user.click(marker)
 
@@ -120,15 +120,19 @@ describe('AnswerView', () => {
     expect(screen.queryByTestId('evidence-card-2')).not.toBeInTheDocument()
   })
 
-  it('leaves citation-like text without a matching citation as plain text', () => {
+  it('never turns ordinary academic [n] references in the prose into Trail citations', () => {
     renderAnswer({
       ...verifiedAnswer,
-      answer: 'See the appendix [9] for details [1].',
+      answer: 'Prior work [1] and [2] studied this; see also [9]. Our method differs [3].',
     })
 
-    expect(screen.getByRole('button', { name: 'Show source 1' })).toBeInTheDocument()
+    // Bracketed references stay verbatim plain text, no marker buttons in the prose…
+    expect(screen.getByTestId('answer-text')).toHaveTextContent('[1] and [2]')
     expect(screen.getByTestId('answer-text')).toHaveTextContent('[9]')
-    expect(screen.queryByRole('button', { name: 'Show source 9' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show source/ })).not.toBeInTheDocument()
+    // …while Trail's own sources live only in the separate numbered list.
+    expect(screen.getByRole('navigation', { name: 'Citation sources' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Go to source/ })).toHaveLength(2)
   })
 
   it('renders a failed-verification badge when status is failed', () => {

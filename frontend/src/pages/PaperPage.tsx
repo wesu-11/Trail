@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom'
 import { addLibraryPaperWithRetry } from '../api/addPaper'
 import { useApi } from '../api/context'
 import type { PaperDetail } from '../api/types'
+import { normalizeAuthors } from '../lib/authors'
+import { safeExternalUrl } from '../lib/url'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { Spinner } from '../components/Spinner'
 import { StatusBadge } from '../components/StatusBadge'
@@ -29,14 +31,17 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ]
 
 function arxivUrl(paper: PaperDetail): string | null {
-  if (paper.url) return paper.url
-  if (paper.external_id) return `https://arxiv.org/abs/${paper.external_id}`
+  const fromApi = safeExternalUrl(paper.url)
+  if (fromApi) return fromApi
+  if (paper.external_id) {
+    return safeExternalUrl(`https://arxiv.org/abs/${encodeURIComponent(paper.external_id)}`)
+  }
   return null
 }
 
 function authorsLine(paper: PaperDetail): string | null {
-  if (!paper.authors || paper.authors.length === 0) return null
-  return paper.authors.join(', ')
+  const authors = normalizeAuthors(paper.authors)
+  return authors.length === 0 ? null : authors.join(', ')
 }
 
 function BackLink() {

@@ -10,6 +10,8 @@ import { ElapsedTimer } from '../components/ElapsedTimer'
 import { EmptyState } from '../components/EmptyState'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { Spinner } from '../components/Spinner'
+import { normalizeAuthors } from '../lib/authors'
+import { safeExternalUrl } from '../lib/url'
 import { btnPrimary, btnSecondary, eyebrow, input } from '../lib/styles'
 
 const SUGGESTIONS = ['RAG', 'attention', 'computer vision', 'reinforcement learning']
@@ -243,18 +245,27 @@ export function DiscoverPage() {
               <li key={item.external_id} className="py-5 first:pt-0">
                 <article className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
                   <div className="min-w-0 flex-1">
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[15px] font-medium leading-snug text-zinc-100 underline-offset-4 hover:underline"
-                    >
-                      {item.title}
-                    </a>
+                    {safeExternalUrl(item.url) ? (
+                      <a
+                        href={safeExternalUrl(item.url) as string}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[15px] font-medium leading-snug text-zinc-100 underline-offset-4 hover:underline"
+                      >
+                        {item.title}
+                      </a>
+                    ) : (
+                      <span className="text-[15px] font-medium leading-snug text-zinc-100">
+                        {item.title}
+                      </span>
+                    )}
                     <p className="mt-1 text-xs text-zinc-500">
-                      {item.authors.length > 3
-                        ? `${item.authors.slice(0, 3).join(', ')} et al.`
-                        : item.authors.join(', ') || 'Authors unavailable'}
+                      {(() => {
+                        const authors = normalizeAuthors(item.authors)
+                        return authors.length > 3
+                          ? `${authors.slice(0, 3).join(', ')} et al.`
+                          : authors.join(', ') || 'Authors unavailable'
+                      })()}
                       {item.published && <span className="text-zinc-600"> · {item.published}</span>}
                       <span className="text-zinc-600"> · arXiv:{item.external_id}</span>
                     </p>

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { AskResponse, Citation } from '../api/types'
 import { eyebrow } from '../lib/styles'
+import { safeExternalUrl } from '../lib/url'
 
 function formatPages(citation: Citation): string | null {
   if (citation.page_start == null) return null
@@ -11,36 +12,14 @@ function formatPages(citation: Citation): string | null {
 }
 
 /**
- * Render answer prose with clickable [n] citation markers. Markers only become
- * buttons when `n` matches a real citation index — text the backend did not
- * annotate is left untouched.
+ * Citation contract: the answer prose is rendered verbatim and is never
+ * scanned for citation markers. Ordinary academic bracketed references like
+ * [1] or [2] in generated text therefore stay plain text. Trail's own sources
+ * are represented solely by `response.citations`, rendered as the separate
+ * numbered evidence list below the answer.
  */
-function renderAnswerText(
-  answer: string,
-  citationCount: number,
-  onCite: (n: number) => void,
-): ReactNode {
-  const parts = answer.split(/(\[\d+\])/g)
-  return parts.map((part, index) => {
-    const match = part.match(/^\[(\d+)\]$/)
-    if (match) {
-      const n = Number(match[1])
-      if (n >= 1 && n <= citationCount) {
-        return (
-          <button
-            key={index}
-            type="button"
-            onClick={() => onCite(n)}
-            aria-label={`Show source ${n}`}
-            className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded bg-indigo-400/15 px-1 align-middle text-xs font-medium text-indigo-300 transition-colors hover:bg-indigo-400/25"
-          >
-            {n}
-          </button>
-        )
-      }
-    }
-    return <span key={index}>{part}</span>
-  })
+function renderAnswerText(answer: string): ReactNode {
+  return answer
 }
 
 function VerificationState({ status }: { status: AskResponse['verification_status'] }) {
@@ -154,33 +133,37 @@ export function AnswerView({
 
       <div className="rounded-md border border-zinc-800/80 bg-zinc-950/50 px-5 py-4">
         <p className={eyebrow}>Answer</p>
-        <p className="mt-2 text-[15px] leading-7 text-zinc-200" data-testid="answer-text">
-          {renderAnswerText(response.answer, citations.length, goToCitation)}
+        <p className="mt-2 whitespace-pre-wrap text-[15px] leading-7 text-zinc-200" data-testid="answer-text">
+          {renderAnswerText(response.answer)}
         </p>
-        {citations.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-zinc-900 pt-3">
-            <span className="mr-1 text-xs text-zinc-600">Sources</span>
-            {citations.map((citation, index) => {
-              const n = index + 1
-              return (
-                <button
-                  key={citation.chunk_id}
-                  type="button"
-                  onClick={() => goToCitation(n)}
-                  aria-label={`Go to source ${n}`}
-                  className={`rounded px-1.5 py-0.5 text-xs font-medium transition-colors ${
-                    active === n
-                      ? 'bg-indigo-400/20 text-indigo-300'
-                      : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300'
-                  }`}
-                >
-                  {n}
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
+
+      {/* Separate numbered evidence list: the only representation of Trail's
+          sources. Numbers here are Trail's citation indices, not markers
+          parsed out of the answer text. */}
+      {citations.length > 0 && (
+        <nav aria-label="Citation sources" className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs text-zinc-600">Sources</span>
+          {citations.map((citation, index) => {
+            const n = index + 1
+            return (
+              <button
+                key={citation.chunk_id}
+                type="button"
+                onClick={() => goToCitation(n)}
+                aria-label={`Go to source ${n}`}
+                className={`rounded px-1.5 py-0.5 text-xs font-medium transition-colors ${
+                  active === n
+                    ? 'bg-indigo-400/20 text-indigo-300'
+                    : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300'
+                }`}
+              >
+                {n}
+              </button>
+            )
+          })}
+        </nav>
+      )}
 
       {citations.length > 0 && (
         <div>
@@ -228,9 +211,9 @@ export function AnswerView({
                     <span className="font-mono" title={citation.chunk_id}>
                       chunk {citation.chunk_id.slice(0, 8)}…
                     </span>
-                    {paperUrl && (
+                    {safeExternalUrl(paperUrl) && (
                       <a
-                        href={paperUrl}
+                        href={safeExternalUrl(paperUrl) as string}
                         target="_blank"
                         rel="noreferrer"
                         className="text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"

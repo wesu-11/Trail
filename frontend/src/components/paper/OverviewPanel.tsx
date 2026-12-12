@@ -1,5 +1,6 @@
 import type { PaperDetail } from '../../api/types'
 import { eyebrow } from '../../lib/styles'
+import { safeExternalUrl } from '../../lib/url'
 
 function MetaItem({ label, value }: { label: string; value: string | number | null | undefined }) {
   if (value == null || value === '') return null
@@ -53,11 +54,11 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
             value={paper.added_at ? new Date(paper.added_at).toLocaleString() : null}
           />
         </dl>
-        {(paper.url || paper.pdf_url) && (
+        {(safeExternalUrl(paper.url) || safeExternalUrl(paper.pdf_url)) && (
           <div className="mt-5 flex flex-wrap gap-5 border-t border-zinc-900 pt-4 text-xs">
-            {paper.url && (
+            {safeExternalUrl(paper.url) && (
               <a
-                href={paper.url}
+                href={safeExternalUrl(paper.url) as string}
                 target="_blank"
                 rel="noreferrer"
                 className="text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
@@ -65,9 +66,9 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
                 arXiv abs ↗
               </a>
             )}
-            {paper.pdf_url && (
+            {safeExternalUrl(paper.pdf_url) && (
               <a
-                href={paper.pdf_url}
+                href={safeExternalUrl(paper.pdf_url) as string}
                 target="_blank"
                 rel="noreferrer"
                 className="text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
