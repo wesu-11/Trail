@@ -11,6 +11,7 @@ from app.config import Settings
 from app.db import Base, create_engine_and_session_factory
 from app.main import create_app
 from app.models import Chunk
+from app.services.library_service import INGESTION_REGISTRY
 from tests.fakes import FakeBundle
 
 
@@ -24,9 +25,16 @@ def settings(tmp_path) -> Settings:
     )
 
 
+@pytest.fixture(autouse=True)
+def reset_ingestion_registry():
+    INGESTION_REGISTRY.clear()
+    yield
+    INGESTION_REGISTRY.clear()
+
+
 @pytest.fixture
-def bundle() -> FakeBundle:
-    return FakeBundle()
+def bundle(settings) -> FakeBundle:
+    return FakeBundle(settings)
 
 
 @pytest.fixture

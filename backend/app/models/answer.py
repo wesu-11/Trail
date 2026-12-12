@@ -17,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db import Base, JSONBType
+from app.db import Base, JSONBType, UUIDArray
 
 if TYPE_CHECKING:
     from app.models.citation import Citation
@@ -41,7 +41,7 @@ class Answer(Base):
     chunking_version: Mapped[str] = mapped_column(String(64), nullable=False)
     verification_status: Mapped[str] = mapped_column(String(16), nullable=False)
     retrieved_chunk_ids: Mapped[list[uuid.UUID]] = mapped_column(
-        JSONBType, nullable=False, default=list
+        UUIDArray, nullable=False, default=list
     )
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     input_tokens: Mapped[int | None] = mapped_column(Integer)

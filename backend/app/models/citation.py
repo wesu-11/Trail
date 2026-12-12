@@ -48,7 +48,7 @@ class Citation(Base):
     )
 
     answer: Mapped[Answer] = relationship(back_populates="citations")
-    chunk: Mapped[Chunk] = relationship()
+    chunk: Mapped[Chunk] = relationship(back_populates="citations")
 
     __table_args__ = (
         CheckConstraint(

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,7 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
-from app.errors import BadRequestError, PaperNotFoundError, PaperProcessingError
+from app.discovery import normalize_external_id
+from app.errors import (
+    AppError,
+    BadRequestError,
+    PaperNotFoundError,
+    PaperProcessingError,
+    UpstreamTimeoutError,
+)
 from app.interfaces import (
     AppServices,
     IngestionError,
@@ -20,7 +26,7 @@ from app.interfaces import (
     IngestionResult,
     PipelineError,
 )
-from app.models import Chunk, Document, Paper
+from app.models import Answer, Chunk, Document, Paper, Query
 from app.schemas.library import (
     AddPaperResponse,
     DocumentInfo,
@@ -36,6 +42,49 @@ class IngestionDeadlineExceeded(Exception):
     pass
 
 
+class IngestionRegistry:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active: dict[uuid.UUID, threading.Event] = {}
+
+    def try_begin(self, paper_id: uuid.UUID) -> threading.Event | None:
+        with self._lock:
+            if paper_id in self._active:
+                return None
+            event = threading.Event()
+            self._active[paper_id] = event
+            return event
+
+    def end(self, paper_id: uuid.UUID) -> None:
+        with self._lock:
+            self._active.pop(paper_id, None)
+
+    def is_active(self, paper_id: uuid.UUID) -> bool:
+        with self._lock:
+            return paper_id in self._active
+
+    def cancel(self, paper_id: uuid.UUID) -> None:
+        with self._lock:
+            event = self._active.get(paper_id)
+        if event is not None:
+            event.set()
+
+    def wait_until_idle(self, paper_id: uuid.UUID, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.is_active(paper_id):
+                return True
+            time.sleep(0.01)
+        return not self.is_active(paper_id)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._active.clear()
+
+
+INGESTION_REGISTRY = IngestionRegistry()
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -48,16 +97,37 @@ def _as_aware(value: datetime | None) -> datetime | None:
     return value
 
 
-def _run_with_deadline(fn, deadline_seconds: float):
-    executor = ThreadPoolExecutor(max_workers=1)
-    future = executor.submit(fn)
-    try:
-        return future.result(timeout=deadline_seconds)
-    except FuturesTimeoutError as exc:
-        future.cancel()
-        raise IngestionDeadlineExceeded() from exc
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+def _run_with_deadline(
+    fn,
+    deadline_seconds: float,
+    *,
+    cancel_event: threading.Event,
+    on_finished,
+):
+    outcome: dict[str, Any] = {}
+    finished = threading.Event()
+
+    def runner() -> None:
+        try:
+            outcome["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001
+            outcome["error"] = exc
+        finally:
+            finished.set()
+            on_finished()
+
+    thread = threading.Thread(
+        target=runner,
+        name="ingestion-worker",
+        daemon=True,
+    )
+    thread.start()
+    if not finished.wait(deadline_seconds):
+        cancel_event.set()
+        raise IngestionDeadlineExceeded()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
 
 
 class LibraryService:
@@ -72,10 +142,16 @@ class LibraryService:
             raise BadRequestError(
                 "external_id must not be empty.", code="invalid_external_id"
             )
+        normalized_id = normalize_external_id(cleaned)
+        if not normalized_id:
+            raise BadRequestError(
+                "external_id must contain a valid arXiv identifier.",
+                code="invalid_external_id",
+            )
 
         paper = self.session.scalar(
             select(Paper)
-            .where(Paper.source == "arxiv", Paper.external_id == cleaned)
+            .where(Paper.source == "arxiv", Paper.external_id == normalized_id)
             .with_for_update()
         )
 
@@ -97,13 +173,22 @@ class LibraryService:
                     }
                 )
 
+        if paper is not None and INGESTION_REGISTRY.is_active(paper.id):
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper.id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
+
         discovered = None
         if paper is None or not paper.pdf_url or not paper.title:
-            discovered = self.services.discovery.get_paper(cleaned)
+            discovered = self.services.discovery.get_paper(normalized_id)
 
         if paper is None:
             if discovered is None:
-                raise PaperNotFoundError(details={"external_id": cleaned})
+                raise PaperNotFoundError(details={"external_id": normalized_id})
             paper = self._create_paper(discovered)
             self.session.add(paper)
             try:
@@ -111,17 +196,32 @@ class LibraryService:
             except IntegrityError as exc:
                 self.session.rollback()
                 raise PaperProcessingError(
-                    details={"external_id": cleaned, "status": "processing"}
+                    details={"external_id": normalized_id, "status": "processing"}
                 ) from exc
         elif discovered is not None:
             self._update_from_discovery(paper, discovered)
 
-        paper.status = "processing"
-        paper.error = None
-        paper.processing_started_at = _now()
-        self.session.commit()
+        cancel_event = INGESTION_REGISTRY.try_begin(paper.id)
+        if cancel_event is None:
+            self.session.rollback()
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper.id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
 
-        return self._process_paper(paper, discovered)
+        try:
+            paper.status = "processing"
+            paper.error = None
+            paper.processing_started_at = _now()
+            self.session.commit()
+        except Exception:
+            INGESTION_REGISTRY.end(paper.id)
+            raise
+
+        return self._process_paper(paper, cancel_event)
 
     def _create_paper(self, discovered) -> Paper:
         published = discovered.published
@@ -151,8 +251,13 @@ class LibraryService:
         paper.doi = discovered.doi or paper.doi
         paper.pdf_url = discovered.pdf_url or paper.pdf_url
 
-    def _process_paper(self, paper: Paper, discovered) -> AddPaperResponse:
+    def _process_paper(
+        self,
+        paper: Paper,
+        cancel_event: threading.Event,
+    ) -> AddPaperResponse:
         if not paper.pdf_url:
+            INGESTION_REGISTRY.end(paper.id)
             return self._fail(
                 paper,
                 "No PDF URL available for this paper.",
@@ -169,6 +274,7 @@ class LibraryService:
             authors=list(paper.authors or []),
             data_dir=self.settings.data_dir,
             deadline_seconds=self.settings.ingestion_deadline_seconds,
+            cancel_event=cancel_event,
         )
 
         started_at = time.perf_counter()
@@ -176,39 +282,60 @@ class LibraryService:
             result = _run_with_deadline(
                 lambda: self.services.rag.ingestion.process(request),
                 self.settings.ingestion_deadline_seconds,
+                cancel_event=cancel_event,
+                on_finished=lambda: INGESTION_REGISTRY.end(paper.id),
             )
         except IngestionDeadlineExceeded:
+            INGESTION_REGISTRY.cancel(paper.id)
             elapsed = int((time.perf_counter() - started_at) * 1000)
-            return self._fail(
+            self._fail(
                 paper,
                 "Ingestion deadline exceeded.",
                 code="ingestion_timeout",
                 processing_time_ms=elapsed,
             )
-        except IngestionError as exc:
+            raise UpstreamTimeoutError(
+                "Ingestion deadline exceeded.",
+                code="ingestion_timeout",
+                details={"paper_id": str(paper.id)},
+            ) from None
+        except AppError as exc:
             elapsed = int((time.perf_counter() - started_at) * 1000)
-            return self._fail(
+            self._fail(
                 paper,
                 exc.message,
                 code=exc.code,
                 processing_time_ms=elapsed,
             )
+            raise
         except PipelineError as exc:
             elapsed = int((time.perf_counter() - started_at) * 1000)
-            return self._fail(
+            response = self._fail(
                 paper,
                 exc.message,
                 code=exc.code,
                 processing_time_ms=elapsed,
             )
+            if "timeout" in exc.code.lower():
+                raise UpstreamTimeoutError(
+                    exc.message,
+                    code=exc.code,
+                    details=exc.details,
+                ) from exc
+            return response
         except Exception as exc:
             elapsed = int((time.perf_counter() - started_at) * 1000)
-            return self._fail(
+            self._fail(
                 paper,
-                f"Ingestion failed: {exc}",
-                code="ingestion_failed",
+                "Ingestion failed unexpectedly.",
+                code="internal_error",
                 processing_time_ms=elapsed,
             )
+            raise AppError(
+                "Ingestion failed unexpectedly.",
+                code="internal_error",
+                status_code=500,
+            ) from exc
 
         elapsed = result.processing_time_ms
         if elapsed is None:
@@ -225,12 +352,17 @@ class LibraryService:
                 processing_time_ms=elapsed,
             )
         except Exception as exc:
-            return self._fail(
+            self._fail(
                 paper,
-                f"Failed to store ingestion result: {exc}",
+                "Failed to store ingestion result.",
                 code="persistence_failed",
                 processing_time_ms=elapsed,
             )
+            raise AppError(
+                "Failed to store ingestion result.",
+                code="persistence_failed",
+                status_code=500,
+            ) from exc
         return self._build_add_response(paper, processing_time_ms=elapsed)
 
     def _validate_result(self, result: IngestionResult) -> None:
@@ -239,16 +371,51 @@ class LibraryService:
                 "No extractable text found in PDF.",
                 code="no_extractable_text",
             )
-        if result.index_version != self.settings.index_version:
-            raise IngestionError(
-                "Ingestion index version does not match the configured version.",
-                code="index_version_mismatch",
-            )
-        if result.embedding_dim != self.settings.embedding_dim:
-            raise IngestionError(
-                "Embedding dimension does not match the configured model.",
-                code="embedding_dimension_mismatch",
-            )
+        checks = (
+            (
+                result.index_version,
+                self.settings.index_version,
+                "index_version_mismatch",
+                "index version",
+            ),
+            (
+                result.embedding_model,
+                self.settings.embedding_model,
+                "embedding_model_mismatch",
+                "embedding model",
+            ),
+            (
+                result.embedding_revision,
+                self.settings.embedding_revision,
+                "embedding_revision_mismatch",
+                "embedding revision",
+            ),
+            (
+                result.embedding_dim,
+                self.settings.embedding_dim,
+                "embedding_dimension_mismatch",
+                "embedding dimension",
+            ),
+            (
+                result.embedding_normalized,
+                self.settings.embedding_normalized,
+                "embedding_normalization_mismatch",
+                "embedding normalization",
+            ),
+            (
+                result.chunking_version,
+                self.settings.chunking_version,
+                "chunking_version_mismatch",
+                "chunking version",
+            ),
+        )
+        for actual, expected, code, label in checks:
+            if actual != expected:
+                raise IngestionError(
+                    f"Ingestion {label} does not match the configured value.",
+                    code=code,
+                    details={"expected": expected, "actual": actual},
+                )
         for draft in result.chunks:
             if len(draft.embedding) != result.embedding_dim:
                 raise IngestionError(
@@ -262,6 +429,7 @@ class LibraryService:
         request: IngestionRequest,
         result: IngestionResult,
     ) -> None:
+        self._invalidate_stale_answers(paper.id)
         existing = self.session.scalar(
             select(Document).where(Document.paper_id == paper.id)
         )
@@ -316,6 +484,22 @@ class LibraryService:
         paper.processing_started_at = None
         self.session.commit()
 
+    def _invalidate_stale_answers(self, paper_id: uuid.UUID) -> None:
+        answers = self.session.scalars(
+            select(Answer)
+            .join(Query, Answer.query_id == Query.id)
+            .where(Query.paper_id == paper_id)
+        ).all()
+        for answer in answers:
+            if answer.verification_status not in {"verified", "partial"}:
+                continue
+            payload = dict(answer.answer_json or {})
+            payload["stale"] = True
+            payload["stale_reason"] = "paper_reprocessed"
+            payload["previous_verification_status"] = answer.verification_status
+            answer.answer_json = payload
+            answer.verification_status = "failed"
+
     def _fail(
         self,
         paper: Paper,
@@ -328,6 +512,7 @@ class LibraryService:
         stored = self.session.get(Paper, paper.id)
         if stored is None:
             raise PaperNotFoundError(details={"paper_id": str(paper.id)})
+        self._invalidate_stale_answers(stored.id)
         document = self.session.scalar(
             select(Document).where(Document.paper_id == stored.id)
         )
@@ -417,7 +602,6 @@ class LibraryService:
                 status=document.status,
                 page_count=document.page_count,
                 content_hash=document.content_hash,
-                storage_path=document.storage_path,
                 extracted_at=document.extracted_at,
                 error=document.error,
             )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import select
@@ -100,6 +101,7 @@ class QAService:
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
 
+        validation = self._sanitize_validation(validation, candidates, paper)
         latency = self._elapsed(started)
         answer = self._persist_answer(
             query, paper, validation, candidates, latency, model_output
@@ -125,9 +127,14 @@ class QAService:
             for chunk in self.session.scalars(
                 select(Chunk).where(Chunk.id.in_(chunk_ids))
             ):
-                chunks[chunk.id] = chunk
+                if chunk.paper_id == paper.id:
+                    chunks[chunk.id] = chunk
 
         answer_json = answer.answer_json or {}
+        warnings = list(answer_json.get("warnings", []))
+        stale = bool(answer_json.get("stale")) or (
+            answer.index_version != paper.index_version
+        )
         citations = []
         for citation in sorted(answer.citations, key=lambda c: c.claim_index):
             if citation.support_status != "verified":
@@ -148,15 +155,38 @@ class QAService:
                 )
             )
 
+        answer_text = answer.answer_text
+        verification_status = answer.verification_status
+        insufficient_evidence = bool(
+            answer_json.get("insufficient_evidence", False)
+        )
+        if stale:
+            verification_status = "failed"
+            insufficient_evidence = True
+            citations = []
+            warnings.append("answer_stale")
+            answer_text = (
+                "This answer is stale because the paper was reprocessed under "
+                "a different index version."
+            )
+        elif verification_status in {"verified", "partial"} and not citations:
+            verification_status = "failed"
+            insufficient_evidence = True
+            warnings.append("citations_missing")
+            answer_text = (
+                "This answer can no longer be verified because its supporting "
+                "citations are missing."
+            )
+
         return AskResponse(
             answer_id=answer.id,
-            answer=answer.answer_text,
-            insufficient_evidence=bool(answer_json.get("insufficient_evidence", False)),
-            verification_status=answer.verification_status,
+            answer=answer_text,
+            insufficient_evidence=insufficient_evidence,
+            verification_status=verification_status,
             paper_id=paper.id,
             title=paper.title,
             citations=citations,
-            warnings=list(answer_json.get("warnings", [])),
+            warnings=warnings,
             provider=answer.provider,
             model=answer.model,
             prompt_version=answer.prompt_version,
@@ -173,6 +203,42 @@ class QAService:
         if "timeout" in exc.code.lower():
             return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
         return UpstreamError(exc.message, code=exc.code, details=exc.details)
+
+    def _sanitize_validation(
+        self,
+        validation: ValidationResult,
+        candidates: list[RetrievedChunk],
+        paper: Paper,
+    ) -> ValidationResult:
+        candidate_map = {
+            chunk.chunk_id: chunk
+            for chunk in candidates
+            if chunk.paper_id == paper.id
+        }
+        citations = [
+            citation
+            for citation in validation.citations
+            if citation.chunk_id in candidate_map and citation.quote.strip()
+        ]
+        warnings = list(validation.warnings)
+        if len(citations) != len(validation.citations):
+            warnings.append("invalid_citations_dropped")
+        verified = [
+            citation
+            for citation in citations
+            if citation.support_status == "verified"
+        ]
+        if validation.verification_status in {"verified", "partial"} and not verified:
+            return ValidationResult(
+                answer_text=INSUFFICIENT_MESSAGE,
+                verification_status="insufficient",
+                insufficient_evidence=True,
+                claims=validation.claims,
+                citations=[],
+                warnings=[*warnings, "no_verified_citations"],
+                dropped_claim_count=validation.dropped_claim_count,
+            )
+        return replace(validation, citations=citations, warnings=warnings)
 
     def _insufficient_validation(self) -> ValidationResult:
         return ValidationResult(
@@ -220,16 +286,24 @@ class QAService:
             index_version=paper.index_version,
             chunking_version=self.settings.chunking_version,
             verification_status=validation.verification_status,
-            retrieved_chunk_ids=[str(chunk.chunk_id) for chunk in candidates],
+            retrieved_chunk_ids=[
+                chunk.chunk_id
+                for chunk in candidates
+                if chunk.paper_id == paper.id
+            ],
             latency_ms=latency_ms,
         )
         self.session.add(answer)
         self.session.flush()
 
-        candidate_ids = {chunk.chunk_id for chunk in candidates}
+        candidate_map = {
+            chunk.chunk_id: chunk
+            for chunk in candidates
+            if chunk.paper_id == paper.id
+        }
         seen: set[tuple[int, uuid.UUID]] = set()
         for citation in validation.citations:
-            if citation.chunk_id not in candidate_ids:
+            if citation.chunk_id not in candidate_map:
                 continue
             key = (citation.claim_index, citation.chunk_id)
             if key in seen:
@@ -258,7 +332,11 @@ class QAService:
         candidates: list[RetrievedChunk],
         latency_ms: int,
     ) -> AskResponse:
-        chunk_map = {chunk.chunk_id: chunk for chunk in candidates}
+        chunk_map = {
+            chunk.chunk_id: chunk
+            for chunk in candidates
+            if chunk.paper_id == paper.id
+        }
         citations = [
             self._citation(citation, chunk_map, paper.title)
             for citation in validation.citations

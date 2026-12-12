@@ -1,9 +1,39 @@
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_VERSION_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _version_token(value: str) -> str:
+    token = _VERSION_TOKEN_RE.sub("-", value.strip())
+    return token.strip("-") or "unknown"
+
+
+def build_index_version(
+    *,
+    embedding_model: str,
+    embedding_revision: str,
+    embedding_dim: int,
+    embedding_normalized: bool,
+    chunking_version: str,
+    text_normalization_version: str,
+    embedding_input_policy: str,
+) -> str:
+    normalization = "true" if embedding_normalized else "false"
+    return (
+        f"{_version_token(embedding_model)}"
+        f"__rev-{_version_token(embedding_revision)}"
+        f"__dim{embedding_dim}"
+        f"__norm-{normalization}"
+        f"__chunk-{_version_token(chunking_version)}"
+        f"__textnorm-{_version_token(text_normalization_version)}"
+        f"__input-{_version_token(embedding_input_policy)}"
+    )
 
 
 class Settings(BaseSettings):
@@ -36,14 +66,30 @@ class Settings(BaseSettings):
     embedding_revision: str = "unknown"
     embedding_dim: int = 384
     embedding_normalized: bool = True
-    index_version: str = "minilm-l6-v2__dim384__chunk-v1"
+    embedding_input_policy: str = "plain-text"
     chunking_version: str = "v1"
+    text_normalization_version: str = "v1"
+    index_version_override: str | None = None
 
     llm_provider: str = "gemini"
     llm_model: str = "gemini"
     prompt_version: str = "v1"
 
     rag_services_factory: str = "rag.services:build_services"
+
+    @property
+    def index_version(self) -> str:
+        if self.index_version_override:
+            return self.index_version_override
+        return build_index_version(
+            embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
+            embedding_dim=self.embedding_dim,
+            embedding_normalized=self.embedding_normalized,
+            chunking_version=self.chunking_version,
+            text_normalization_version=self.text_normalization_version,
+            embedding_input_policy=self.embedding_input_policy,
+        )
 
 
 @lru_cache

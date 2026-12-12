@@ -3,11 +3,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+
 from app.interfaces import IngestionError
 from app.models import Paper
 
 
-def test_add_paper_processes_and_persists(client, bundle, db_session):
+def test_add_paper_processes_and_persists(client, bundle, db_session, settings):
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
     assert response.status_code == 200, response.text
     body = response.json()
@@ -23,7 +25,7 @@ def test_add_paper_processes_and_persists(client, bundle, db_session):
     stored = db_session.get(Paper, paper_id)
     assert stored is not None
     assert stored.status == "ready"
-    assert stored.index_version == "minilm-l6-v2__dim384__chunk-v1"
+    assert stored.index_version == settings.index_version
 
 
 def test_add_existing_ready_paper_is_reused(client, ready_paper, bundle, db_session):
@@ -105,6 +107,7 @@ def test_list_and_get_paper(client, ready_paper):
     assert body["title"] == "Example Paper"
     assert body["status"] == "ready"
     assert body["document"]["page_count"] == 8
+    assert "storage_path" not in body["document"]
     assert body["references"] == ["Reference one", "Reference two"]
 
 
@@ -113,3 +116,62 @@ def test_get_missing_paper_returns_404(client):
     response = client.get(f"/api/v1/library/papers/{missing}")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "paper_not_found"
+
+
+def test_add_paper_normalizes_url_and_reuses(client, bundle, db_session):
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "https://arxiv.org/pdf/2401.00001v2.pdf"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    assert bundle.discovery.get_calls == ["2401.00001"]
+
+    paper = db_session.get(Paper, uuid.UUID(body["paper_id"]))
+    assert paper.external_id == "2401.00001"
+
+    again = client.post(
+        "/api/v1/library/papers", json={"external_id": "2401.00001"}
+    )
+    assert again.status_code == 200
+    assert again.json()["reused"] is True
+    assert len(bundle.ingestion.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "code"),
+    [
+        ("index_version", "other-index", "index_version_mismatch"),
+        ("embedding_model", "other-model", "embedding_model_mismatch"),
+        ("embedding_revision", "rev-9", "embedding_revision_mismatch"),
+        ("embedding_dim", 128, "embedding_dimension_mismatch"),
+        (
+            "embedding_normalized",
+            False,
+            "embedding_normalization_mismatch",
+        ),
+        ("chunking_version", "v2", "chunking_version_mismatch"),
+    ],
+)
+def test_ingestion_metadata_mismatch_marks_failed(
+    client, bundle, db_session, field, value, code
+):
+    bundle.ingestion.metadata[field] = value
+    response = client.post(
+        "/api/v1/library/papers", json={"external_id": "2401.00001"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"].startswith(f"{code}:")
+    assert body["chunk_count"] == 0
+
+    stored = db_session.get(Paper, uuid.UUID(body["paper_id"]))
+    assert stored.status == "failed"
+
+
+def test_get_paper_does_not_expose_storage_path(client, ready_paper):
+    detail = client.get(f"/api/v1/library/papers/{ready_paper['paper_id']}")
+    assert detail.status_code == 200
+    assert "storage_path" not in detail.json()["document"]

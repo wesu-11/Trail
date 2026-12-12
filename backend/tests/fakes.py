@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from datetime import date
 
@@ -55,48 +57,88 @@ class FakeDiscovery:
 
 
 class FakeIngestion:
-    def __init__(self) -> None:
+    def __init__(self, settings=None) -> None:
+        self.settings = settings
         self.calls: list[IngestionRequest] = []
         self.error: Exception | None = None
         self.chunk_count = 2
+        self.delay = 0.0
+        self.honor_cancel = True
+        self.metadata: dict[str, object] = {}
+        self.started = threading.Event()
+        self.finished = threading.Event()
+        self.finished.set()
+
+    def _metadata(self, name: str, default):
+        if name in self.metadata:
+            return self.metadata[name]
+        if self.settings is None:
+            return default
+        return getattr(self.settings, name)
 
     def process(self, request: IngestionRequest) -> IngestionResult:
         self.calls.append(request)
-        if self.error is not None:
-            raise self.error
-        chunks = []
-        for index in range(self.chunk_count):
-            chunks.append(
-                {
-                    "chunk_index": index,
-                    "text": SAMPLE_TEXT,
-                    "embedding": [0.01] * 384,
-                    "section_path": "3 Method",
-                    "section_level": 1,
-                    "page_start": 4,
-                    "page_end": 4,
-                    "char_start": 1200,
-                    "char_end": 1800,
-                    "token_count": 12,
-                    "quality_flags": None,
-                    "metadata": None,
-                }
+        self.finished.clear()
+        self.started.set()
+        try:
+            if self.delay > 0:
+                if self.honor_cancel and request.cancel_event is not None:
+                    cancelled = request.cancel_event.wait(self.delay)
+                    if cancelled:
+                        raise IngestionError(
+                            "Ingestion cancelled.",
+                            code="ingestion_cancelled",
+                            retryable=True,
+                        )
+                else:
+                    time.sleep(self.delay)
+            request.raise_if_cancelled()
+            if self.error is not None:
+                raise self.error
+            embedding_dim = self._metadata("embedding_dim", 384)
+            chunks = []
+            for index in range(self.chunk_count):
+                chunks.append(
+                    {
+                        "chunk_index": index,
+                        "text": SAMPLE_TEXT,
+                        "embedding": [0.01] * embedding_dim,
+                        "section_path": "3 Method",
+                        "section_level": 1,
+                        "page_start": 4,
+                        "page_end": 4,
+                        "char_start": 1200,
+                        "char_end": 1800,
+                        "token_count": 12,
+                        "quality_flags": None,
+                        "metadata": None,
+                    }
+                )
+            return IngestionResult(
+                storage_path=f"/data/{request.external_id}.pdf",
+                content_hash="a" * 64,
+                chunks=[_chunk(chunk) for chunk in chunks],
+                embedding_model=self._metadata(
+                    "embedding_model", "all-MiniLM-L6-v2"
+                ),
+                embedding_revision=self._metadata(
+                    "embedding_revision", "test-revision"
+                ),
+                embedding_dim=embedding_dim,
+                embedding_normalized=self._metadata(
+                    "embedding_normalized", True
+                ),
+                index_version=self._metadata(
+                    "index_version", "minilm-l6-v2__dim384__chunk-v1"
+                ),
+                chunking_version=self._metadata("chunking_version", "v1"),
+                page_count=8,
+                references=["Reference one", "Reference two"],
+                warnings=[],
+                processing_time_ms=250,
             )
-        return IngestionResult(
-            storage_path=f"/data/{request.external_id}.pdf",
-            content_hash="a" * 64,
-            chunks=[_chunk(chunk) for chunk in chunks],
-            embedding_model="all-MiniLM-L6-v2",
-            embedding_revision="test-revision",
-            embedding_dim=384,
-            embedding_normalized=True,
-            index_version="minilm-l6-v2__dim384__chunk-v1",
-            chunking_version="v1",
-            page_count=8,
-            references=["Reference one", "Reference two"],
-            warnings=[],
-            processing_time_ms=250,
-        )
+        finally:
+            self.finished.set()
 
     def fail(self, error: Exception) -> None:
         self.error = error
@@ -244,9 +286,9 @@ class FakeValidator:
 
 
 class FakeBundle:
-    def __init__(self) -> None:
+    def __init__(self, settings=None) -> None:
         self.discovery = FakeDiscovery()
-        self.ingestion = FakeIngestion()
+        self.ingestion = FakeIngestion(settings)
         self.retriever = FakeRetriever()
         self.context_builder = FakeContextBuilder()
         self.generator = FakeGenerator()

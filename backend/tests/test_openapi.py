@@ -34,3 +34,9 @@ def test_error_envelope_shape(client):
     body = response.json()
     assert set(body) == {"error"}
     assert set(body["error"]) == {"code", "message", "details"}
+
+
+def test_document_schema_does_not_expose_storage_path(app):
+    schema = app.openapi()
+    document_schema = schema["components"]["schemas"]["DocumentInfo"]
+    assert "storage_path" not in document_schema["properties"]
