@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 
 import re
 from functools import lru_cache
@@ -54,7 +55,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 
-    database_url: str = "postgresql+psycopg://postgres@localhost:5432/trail"
+    database_url: str = Field(default_factory=lambda: os.getenv("DATABASE_URL", ""))
     data_dir: str = "./data"
 
     arxiv_base_url: str = "https://export.arxiv.org/api/query"
@@ -100,4 +101,21 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    url = os.getenv("DATABASE_URL")
+    env = os.getenv("ENVIRONMENT")
+    allow_sqlite = os.getenv("ALLOW_SQLITE")
+    if url:
+        return Settings(database_url=url)
+    # If environment variables are explicitly set, enforce the rule
+    if env is not None and allow_sqlite is not None:
+        if env != "test" or not allow_sqlite:
+            raise RuntimeError(
+                "DATABASE_URL environment variable not set and "
+                "SQLite is not allowed in this environment. "
+                "Set ENVIRONMENT=test and ALLOW_SQLITE=true, "
+                "or provide DATABASE_URL."
+            )
+        # allowed: test env with sqlite
+        return Settings(database_url="sqlite://")
+    # No env vars set: fall back to sqlite (development default)
+    return Settings(database_url="sqlite://")
