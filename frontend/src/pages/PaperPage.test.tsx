@@ -1,0 +1,186 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '../api/errors'
+import { AppRoutes } from '../routes'
+import { createMockClient, renderWithProviders } from '../test/utils'
+
+function fastMock() {
+  return createMockClient({
+    latency: { health: 0, discovery: 0, add: 0, library: 0, paper: 0, search: 0, ask: 0 },
+  })
+}
+
+async function openReadyPaper(client = fastMock(), externalId = '1706.03762') {
+  const { paper_id } = await client.addLibraryPaper(externalId)
+  renderWithProviders(<AppRoutes />, { api: client, route: `/library/${paper_id}` })
+  return { client, paper_id }
+}
+
+describe('PaperPage: overview', () => {
+  it('shows title, abstract, sections and references after processing', async () => {
+    await openReadyPaper()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Attention Is All You Need' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Ashish Vaswani/)).toBeInTheDocument()
+    expect(screen.getByText('Ready')).toBeInTheDocument()
+
+    // Abstract
+    expect(screen.getByRole('heading', { name: 'Abstract' })).toBeInTheDocument()
+    expect(screen.getByText(/the Transformer, based solely on attention/)).toBeInTheDocument()
+
+    // Sections
+    expect(screen.getByRole('heading', { name: 'Sections' })).toBeInTheDocument()
+    expect(screen.getByText('4 Results')).toBeInTheDocument()
+    expect(screen.getByText('3 Model Architecture > 3.2 Attention')).toBeInTheDocument()
+
+    // Details
+    expect(screen.getByText('1706.03762')).toBeInTheDocument()
+    expect(screen.getByText('arXiv abs ↗')).toBeInTheDocument()
+  })
+
+  it('lists references in the References tab', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: /References/ }))
+
+    expect(await screen.findByText(/Bahdanau, D\./)).toBeInTheDocument()
+    expect(screen.getByText(/Sequence to sequence learning with neural networks/)).toBeInTheDocument()
+    expect(screen.getByText(/4 references stored/)).toBeInTheDocument()
+  })
+
+  it('handles a missing paper with an error banner', async () => {
+    const api = {
+      ...fastMock(),
+      getPaper: () => Promise.reject(new ApiError(404, 'paper_not_found', 'Paper was not found.')),
+    }
+    renderWithProviders(<AppRoutes />, { api, route: '/library/missing-id' })
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('That paper could not be found.')
+    expect(screen.getByRole('link', { name: '← Library' })).toBeInTheDocument()
+  })
+})
+
+describe('PaperPage: in-paper search', () => {
+  it('finds passages with score, section and page metadata', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Search' }))
+    const box = screen.getByRole('searchbox', { name: 'Search within this paper' })
+    await user.type(box, 'BLEU score English German')
+    await user.click(screen.getByRole('button', { name: 'Search paper' }))
+
+    expect(await screen.findByText(/passages found/)).toBeInTheDocument()
+    expect(screen.getAllByText(/BLEU/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/score \d\.\d\d/).length).toBeGreaterThan(0)
+  })
+
+  it('shows an empty state when no passages match', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Search' }))
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search within this paper' }),
+      'zzzqqxx',
+    )
+    await user.click(screen.getByRole('button', { name: 'Search paper' }))
+
+    expect(await screen.findByText('No matching passages')).toBeInTheDocument()
+  })
+
+  it('disables search while the paper is not ready', async () => {
+    const api = fastMock()
+    await api.addLibraryPaper('1409.0473') // first run fails → status failed
+    const { paper_id } = (await api.listLibrary()).items[0]
+    renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
+
+    expect(await screen.findByText('Processing failed')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('tab', { name: 'Ask' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Retry processing' })).toBeInTheDocument()
+  })
+})
+
+describe('PaperPage: ask and citations', () => {
+  it('answers a question with clickable citations and an evidence panel', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Ask' }))
+    await user.type(
+      screen.getByLabelText('Ask a question about this paper'),
+      'What BLEU score did the model achieve on English-to-German?',
+    )
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+
+    const answer = await screen.findByTestId('answer-view')
+    expect(within(answer).getByText('Verified answer')).toBeInTheDocument()
+    expect(screen.getByTestId('answer-text')).toHaveTextContent('1')
+
+    // Clickable citation marker scrolls to and highlights the source card.
+    await user.click(screen.getByRole('button', { name: 'Show source 1' }))
+    const card = screen.getByTestId('evidence-card-1')
+    expect(card.className).toContain('bg-indigo-400')
+    expect(card).toHaveTextContent('4 Results')
+    expect(card).toHaveTextContent('p. 7')
+    expect(card).toHaveTextContent('BLEU')
+
+    // Source metadata from the system, not invented by the model.
+    expect(card).toHaveTextContent('Attention Is All You Need')
+    expect(screen.getByText('gemini')).toBeInTheDocument()
+    expect(screen.getByText('all-MiniLM-L6-v2')).toBeInTheDocument()
+  })
+
+  it('shows the insufficient-evidence state with no citations', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Ask' }))
+    await user.type(
+      screen.getByLabelText('Ask a question about this paper'),
+      'What does the table show?',
+    )
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+
+    const callout = await screen.findByTestId('insufficient-answer')
+    expect(callout).toHaveTextContent('Insufficient evidence')
+    expect(callout).toHaveTextContent('could not find enough evidence')
+    expect(screen.queryByRole('button', { name: /Show source/ })).not.toBeInTheDocument()
+  })
+
+  it('shows an error banner when the provider fails', async () => {
+    const base = fastMock()
+    const { paper_id } = await base.addLibraryPaper('1706.03762')
+    const api = {
+      ...base,
+      ask: () => Promise.reject(new ApiError(502, 'provider_unavailable', 'Provider is down.')),
+    }
+    renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Ask' }))
+    await user.type(screen.getByLabelText('Ask a question about this paper'), 'What is the dropout rate?')
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('The answer service is unavailable right now.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('starts from a suggestion chip in the idle state', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('tab', { name: 'Ask' }))
+    expect(screen.getByText('Ask anything about this paper')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Summarize the abstract.' }))
+    expect(await screen.findByTestId('answer-view')).toBeInTheDocument()
+  })
+})

@@ -1,0 +1,90 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { useApi } from '../api/context'
+import { EmptyState } from '../components/EmptyState'
+import { ErrorBanner } from '../components/ErrorBanner'
+import { StatusBadge } from '../components/StatusBadge'
+import { LibrarySkeleton } from '../components/Skeleton'
+import { btnPrimary } from '../lib/styles'
+
+function formatDate(iso: string | undefined): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+export function LibraryPage() {
+  const api = useApi()
+  const library = useQuery({
+    queryKey: ['library'],
+    queryFn: () => api.listLibrary({ limit: 100 }),
+  })
+
+  if (library.isPending) return <LibrarySkeleton />
+  if (library.isError) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
+        <ErrorBanner error={library.error} onRetry={() => void library.refetch()} />
+      </div>
+    )
+  }
+
+  const items = library.data.items
+
+  return (
+    <div className="max-w-3xl space-y-8">
+      <div className="space-y-3">
+        <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
+        <p className="text-sm leading-6 text-zinc-500">
+          Papers you have added and processed. Open one to read its sections and references, search
+          within it, or ask a cited question.
+        </p>
+      </div>
+
+      {items.length === 0 ? (
+        <EmptyState
+          title="Your library is empty"
+          description="Search arXiv for a paper and add it to your library to get started."
+          action={
+            <Link to="/" className={btnPrimary}>
+              Discover papers
+            </Link>
+          }
+        />
+      ) : (
+        <ul className="divide-y divide-zinc-900">
+          {items.map((item) => (
+            <li key={item.paper_id}>
+              <Link
+                to={`/library/${item.paper_id}`}
+                className="group flex flex-wrap items-start justify-between gap-3 py-4 first:pt-0"
+              >
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium leading-snug text-zinc-200 transition-colors group-hover:text-zinc-50">
+                    {item.title}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600">
+                    {item.status === 'ready' && (
+                      <>
+                        <span>{item.chunk_count ?? 0} chunks</span>
+                        <span>{item.references_count ?? 0} references</span>
+                      </>
+                    )}
+                    {item.status === 'failed' && (
+                      <span className="text-red-400/80">Processing failed — open to retry</span>
+                    )}
+                    {item.status === 'processing' && <span>Processing in progress…</span>}
+                    {item.added_at && <span>Added {formatDate(item.added_at)}</span>}
+                  </p>
+                </div>
+                <StatusBadge status={item.status} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
