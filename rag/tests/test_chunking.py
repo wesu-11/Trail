@@ -111,7 +111,7 @@ def test_consecutive_chunks_overlap() -> None:
     document = _document(
         [("body", "1 Intro", [" ".join(_sentence(i) for i in range(30))])]
     )
-    config = IngestionConfig(chunk_max_tokens=25, chunk_overlap_tokens=12)
+    config = IngestionConfig(chunk_max_tokens=40, chunk_overlap_tokens=20)
     chunks = SectionAwareChunker(config).chunk(document)
     assert len(chunks) >= 3
     overlapping = sum(
@@ -166,3 +166,18 @@ def test_page_spans_follow_block_pages() -> None:
     chunks = SectionAwareChunker().chunk(document)
     assert chunks[0].page_start == 2
     assert chunks[0].page_end == 2
+
+
+def test_default_chunk_budget_reserves_special_tokens() -> None:
+    assert IngestionConfig().chunk_max_tokens == 254
+
+
+def test_oversized_word_is_split_without_losing_characters() -> None:
+    word = "x" * 400
+    document = _document([("body", "1 Intro", [word])])
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=20, chunk_overlap_tokens=2)
+    ).chunk(document)
+    assert len(chunks) > 1
+    assert "".join(chunk.text for chunk in chunks) == word
+    assert all(chunk.token_count <= 20 for chunk in chunks)

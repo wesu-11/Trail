@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from rag.ingestion.config import MINILM_MAX_SEQUENCE_LENGTH
 from rag.ingestion.contracts import IngestionError
 
 
@@ -21,18 +22,37 @@ class Embedder(Protocol):
     dimension: int
     normalized: bool
     index_version: str
+    max_tokens: int
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
 
 class UnavailableEmbedder:
-    """Placeholder used when no embedding provider has been configured."""
+    """Placeholder used when no embedding provider has been configured.
+
+    Metadata is taken from the backend settings so the pipeline reports the same
+    model, revision, dimension, normalization and index version the rest of the
+    system uses, even before a real embedding provider is wired in.
+    """
 
     model_name = "all-MiniLM-L6-v2"
     revision = "unknown"
     dimension = 384
     normalized = True
     index_version = "minilm-l6-v2__rev-unknown__dim384__norm-true"
+    max_tokens = MINILM_MAX_SEQUENCE_LENGTH
+
+    @classmethod
+    def from_settings(cls, settings: Any) -> UnavailableEmbedder:
+        embedder = cls()
+        embedder.model_name = getattr(settings, "embedding_model", cls.model_name)
+        embedder.revision = getattr(settings, "embedding_revision", cls.revision)
+        embedder.dimension = getattr(settings, "embedding_dim", cls.dimension)
+        embedder.normalized = getattr(settings, "embedding_normalized", cls.normalized)
+        embedder.index_version = (
+            getattr(settings, "index_version", None) or cls.index_version
+        )
+        return embedder
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         raise IngestionError(
@@ -48,7 +68,7 @@ def resolve_embedder(settings: Any, embedder: Embedder | None) -> Embedder:
     factory_path = getattr(settings, "embedder_factory", None)
     if callable(factory_path):
         return factory_path(settings)
-    return UnavailableEmbedder()
+    return UnavailableEmbedder.from_settings(settings)
 
 
 __all__ = ["Embedder", "UnavailableEmbedder", "resolve_embedder"]

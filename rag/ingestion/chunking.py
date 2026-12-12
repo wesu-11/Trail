@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 from rag.ingestion.config import IngestionConfig
+from rag.ingestion.context import embedding_context_prefix
 from rag.ingestion.tokens import TokenCounter, estimate_tokens
 from rag.ingestion.types import ChunkSpan, SectionNode, StructuredDocument
 
@@ -78,7 +79,9 @@ class SectionAwareChunker:
         self.config = config or IngestionConfig()
         self.token_counter = token_counter
 
-    def chunk(self, document: StructuredDocument) -> list[ChunkSpan]:
+    def chunk(
+        self, document: StructuredDocument, *, title: str | None = None
+    ) -> list[ChunkSpan]:
         chunks: list[ChunkSpan] = []
         for section in document.sections:
             if not self._include_section(section):
@@ -90,7 +93,10 @@ class SectionAwareChunker:
             section_text = document.text[start:end]
             if not section_text.strip():
                 continue
-            for chunk_start, chunk_end, flags in self._split(section_text, start):
+            budget = self._content_budget(title, section.path)
+            for chunk_start, chunk_end, flags in self._split(
+                section_text, start, budget
+            ):
                 chunk_text = document.text[chunk_start:chunk_end]
                 chunks.append(
                     ChunkSpan(
@@ -114,6 +120,13 @@ class SectionAwareChunker:
             return self.config.keep_acknowledgements
         return section.kind in {"abstract", "body"}
 
+    def _content_budget(self, title: str | None, section_path: str) -> int:
+        prefix = embedding_context_prefix(
+            self.config.embedding_input_policy, title, section_path
+        )
+        reserved = self.token_counter(prefix) if prefix else 0
+        return max(1, self.config.chunk_max_tokens - reserved)
+
     @staticmethod
     def _section_span(
         document: StructuredDocument, section: SectionNode
@@ -121,17 +134,16 @@ class SectionAwareChunker:
         body_blocks = [
             block
             for block in document.blocks[section.start + 1 : section.end]
-            if block.block_type == "body"
+            if block.block_type == "body" and block.section_path == section.path
         ]
         if not body_blocks:
             return None
         return body_blocks[0].char_start, body_blocks[-1].char_end
 
     def _split(
-        self, text: str, base: int
+        self, text: str, base: int, max_tokens: int
     ) -> list[tuple[int, int, dict[str, object] | None]]:
-        max_tokens = self.config.chunk_max_tokens
-        overlap_tokens = self.config.chunk_overlap_tokens
+        overlap_tokens = min(self.config.chunk_overlap_tokens, max(0, max_tokens - 1))
         sentences = _sentence_spans(text, base)
 
         def span_tokens(span: tuple[int, int]) -> int:
@@ -143,7 +155,7 @@ class SectionAwareChunker:
             if span_tokens(sentences[index]) > max_tokens:
                 span = sentences[index]
                 for piece_start, piece_end in self._hard_split(
-                    text[span[0] - base : span[1] - base], span[0]
+                    text[span[0] - base : span[1] - base], span[0], max_tokens
                 ):
                     pieces.append(
                         (piece_start, piece_end, {"oversized_sentence": True})
@@ -174,14 +186,23 @@ class SectionAwareChunker:
             index = next_index if next_index > index else end
         return pieces
 
-    def _hard_split(self, text: str, base: int) -> list[tuple[int, int]]:
-        max_tokens = self.config.chunk_max_tokens
+    def _hard_split(
+        self, text: str, base: int, max_tokens: int
+    ) -> list[tuple[int, int]]:
         pieces: list[tuple[int, int]] = []
         current_start: int | None = None
         current_end = 0
         current_tokens = 0
         for word_start, word_end in _word_spans(text, base):
             word_tokens = self.token_counter(text[word_start - base : word_end - base])
+            if word_tokens > max_tokens:
+                if current_start is not None:
+                    pieces.append((current_start, current_end))
+                    current_start, current_tokens = None, 0
+                pieces.extend(
+                    self._split_long_word(text, base, word_start, word_end, max_tokens)
+                )
+                continue
             if current_start is not None and current_tokens + word_tokens > max_tokens:
                 pieces.append((current_start, current_end))
                 current_start, current_tokens = None, 0
@@ -191,6 +212,34 @@ class SectionAwareChunker:
             current_tokens += word_tokens
         if current_start is not None:
             pieces.append((current_start, current_end))
+        return pieces
+
+    def _split_long_word(
+        self,
+        text: str,
+        base: int,
+        word_start: int,
+        word_end: int,
+        max_tokens: int,
+    ) -> list[tuple[int, int]]:
+        """Split a single oversized word by characters.
+
+        Per-character counts never underestimate the joined token count, so each
+        piece is guaranteed to stay within ``max_tokens``.
+        """
+
+        pieces: list[tuple[int, int]] = []
+        piece_start = word_start
+        tokens = 0
+        for position in range(word_start, word_end):
+            char_tokens = self.token_counter(text[position - base])
+            if tokens + char_tokens > max_tokens and position > piece_start:
+                pieces.append((piece_start, position))
+                piece_start = position
+                tokens = 0
+            tokens += char_tokens
+        if piece_start < word_end:
+            pieces.append((piece_start, word_end))
         return pieces
 
 

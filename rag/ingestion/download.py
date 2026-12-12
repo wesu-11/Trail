@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -22,6 +23,23 @@ from rag.ingestion.types import DownloadedPdf
 
 _PDF_MAGIC = b"%PDF-"
 _RETRY_STATUS = {429, 500, 502, 503, 504}
+_ALLOWED_SCHEMES = {"http", "https"}
+
+Check = Callable[[], None]
+
+
+def validate_pdf_url(url: str) -> str:
+    """Only absolute HTTP(S) URLs are downloadable."""
+
+    parsed = urlparse(url.strip())
+    if parsed.scheme.lower() not in _ALLOWED_SCHEMES or not parsed.netloc:
+        raise IngestionError(
+            "The PDF URL must be an absolute HTTP(S) URL.",
+            code="invalid_pdf_url",
+            retryable=False,
+            details={"url": url},
+        )
+    return url.strip()
 
 
 class PdfDownloader:
@@ -40,13 +58,22 @@ class PdfDownloader:
         self._client = client
         self._sleep = sleep
 
-    def download(self, url: str, destination: str | Path) -> DownloadedPdf:
+    def download(
+        self,
+        url: str,
+        destination: str | Path,
+        *,
+        check: Check | None = None,
+    ) -> DownloadedPdf:
+        url = validate_pdf_url(url)
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
         last_error: BaseException | None = None
         for attempt in range(self.max_retries + 1):
+            if check is not None:
+                check()
             try:
-                return self._attempt(url, destination)
+                return self._attempt(url, destination, check)
             except _RetryableDownloadError as exc:
                 last_error = exc.__cause__ or exc
                 if attempt < self.max_retries:
@@ -64,7 +91,9 @@ class PdfDownloader:
             retryable=True,
         )
 
-    def _attempt(self, url: str, destination: Path) -> DownloadedPdf:
+    def _attempt(
+        self, url: str, destination: Path, check: Check | None
+    ) -> DownloadedPdf:
         client = self._client or httpx.Client()
         owns_client = self._client is None
         temp_path: Path | None = None
@@ -94,6 +123,8 @@ class PdfDownloader:
                 first = True
                 with temp_path.open("wb") as handle:
                     for chunk in response.iter_bytes():
+                        if check is not None:
+                            check()
                         if first:
                             first = False
                             if not chunk.lstrip().startswith(_PDF_MAGIC):

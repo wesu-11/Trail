@@ -228,11 +228,10 @@ def _build_sections(blocks: list[TextBlock], body_size: float) -> list[SectionNo
                 block.section_path = current.path
                 block.section_level = current.level
             continue
-        if current is not None:
-            current.end = index
         level = _heading_level(block.text, block.size, body_size)
         while stack and stack[-1].level >= level:
-            stack.pop()
+            stack.pop().end = index
+        current = stack[-1] if stack else None
         if (
             not sections
             and not _NUMBERED_HEADING_RE.match(block.text)
@@ -259,8 +258,8 @@ def _build_sections(blocks: list[TextBlock], body_size: float) -> list[SectionNo
         block.section_path = path
         block.section_level = level
 
-    if current is not None:
-        current.end = len(blocks)
+    for node in stack:
+        node.end = len(blocks)
     for node in sections:
         node.path = node.path or node.title
     return sections
@@ -275,7 +274,7 @@ def _extract_abstract(
         parts = [
             block.text
             for block in blocks[section.start + 1 : section.end]
-            if block.block_type == "body"
+            if block.block_type == "body" and block.section_path == section.path
         ]
         return " ".join(parts).strip() or None
     for block in blocks:

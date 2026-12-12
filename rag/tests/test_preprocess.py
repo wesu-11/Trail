@@ -45,5 +45,6 @@ def test_language_hint_flags_non_latin_text() -> None:
 
 
 def test_token_estimate_is_monotonic() -> None:
-    assert estimate_tokens("hello world") == 2
+    assert estimate_tokens("hello world") == 4
     assert estimate_tokens("f(x) = x + 1") > estimate_tokens("f x")
+    assert estimate_tokens("a" * 400) > estimate_tokens("short")

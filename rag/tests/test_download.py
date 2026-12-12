@@ -119,3 +119,36 @@ def test_timeouts_exhaust_retries(tmp_path) -> None:
         )
     assert excinfo.value.code == "pdf_download_failed"
     assert excinfo.value.retryable is True
+
+
+def test_non_http_urls_are_rejected(tmp_path) -> None:
+    downloader = PdfDownloader(client=_client(lambda request: httpx.Response(200)))
+    for url in ("file:///tmp/paper.pdf", "ftp://arxiv.test/paper.pdf", "paper.pdf"):
+        with pytest.raises(IngestionError) as excinfo:
+            downloader.download(url, tmp_path / "paper.pdf")
+        assert excinfo.value.code == "invalid_pdf_url"
+    assert not (tmp_path / "paper.pdf").exists()
+
+
+def test_check_callback_aborts_download_and_cleans_up(tmp_path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=PDF)
+
+    calls = 0
+
+    def check() -> None:
+        nonlocal calls
+        calls += 1
+        if calls >= 2:
+            raise IngestionError(
+                "Ingestion was cancelled.",
+                code="ingestion_cancelled",
+                retryable=True,
+            )
+
+    with pytest.raises(IngestionError) as excinfo:
+        _downloader(_client(handler)).download(
+            "https://arxiv.test/paper", tmp_path / "paper.pdf", check=check
+        )
+    assert excinfo.value.code == "ingestion_cancelled"
+    assert list(tmp_path.iterdir()) == []

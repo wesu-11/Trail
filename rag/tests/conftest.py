@@ -10,6 +10,7 @@ class FakeEmbedder:
     revision = "test-revision"
     normalized = True
     index_version = "minilm-l6-v2__rev-test-revision__dim384__norm-true__chunk-v1"
+    max_tokens = 256
 
     def __init__(self, dimension: int = 384) -> None:
         self.dimension = dimension

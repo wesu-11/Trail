@@ -75,3 +75,39 @@ def test_two_column_paper_still_builds_sections(tmp_path) -> None:
     assert any(section.title == "1 Introduction" for section in document.sections)
     assert "Left body line 0." in document.text
     assert "Right body line 0." in document.text
+
+
+def test_nested_section_end_boundaries(tmp_path) -> None:
+    from rag.ingestion.chunking import SectionAwareChunker
+
+    page = [
+        (72, 740, "1 Results", 14),
+        (72, 720, "Results body text."),
+        (72, 700, "1.1 Metrics", 12),
+        (72, 680, "Metrics body text."),
+        (72, 660, "1.2 Ablation", 12),
+        (72, 640, "Ablation body text."),
+        (72, 620, "2 Discussion", 14),
+        (72, 600, "Discussion body text."),
+    ]
+    document = _structure(tmp_path, build_pdf([page]))
+    sections = {section.title: section for section in document.sections}
+    index = {block.text: position for position, block in enumerate(document.blocks)}
+
+    assert sections["1 Results"].end == index["2 Discussion"]
+    assert sections["1.1 Metrics"].end == index["1.2 Ablation"]
+    assert sections["1.2 Ablation"].end == index["2 Discussion"]
+    assert sections["2 Discussion"].end == len(document.blocks)
+
+    chunks = SectionAwareChunker().chunk(document)
+    texts = [chunk.text for chunk in chunks]
+    assert len(texts) == len(set(texts))
+    parent_chunks = [chunk for chunk in chunks if chunk.section_path == "1 Results"]
+    assert any("Results body text." in chunk.text for chunk in parent_chunks)
+    assert all("Metrics body text." not in chunk.text for chunk in parent_chunks)
+    assert all("Ablation body text." not in chunk.text for chunk in parent_chunks)
+    assert any(
+        chunk.section_path == sections["1.1 Metrics"].path
+        and "Metrics body text." in chunk.text
+        for chunk in chunks
+    )

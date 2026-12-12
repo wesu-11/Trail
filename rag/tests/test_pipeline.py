@@ -185,25 +185,32 @@ def test_unavailable_embedder_fails_clearly(tmp_path) -> None:
     assert excinfo.value.code == "embedding_unavailable"
 
 
-def test_chunk_metadata_records_embedding_policy(tmp_path, fake_embedder) -> None:
-    result = _pipeline(fake_embedder, _client()).process(_request(tmp_path))
-    assert all(
-        draft.metadata == {"embedding_input_policy": "plain-text"}
-        for draft in result.chunks
-    )
+def test_chunk_metadata_records_ids_and_embedding_policy(
+    tmp_path, fake_embedder
+) -> None:
+    request = _request(tmp_path)
+    result = _pipeline(fake_embedder, _client()).process(request)
+    for draft in result.chunks:
+        assert draft.metadata == {
+            "embedding_input_policy": "plain-text",
+            "paper_id": str(request.paper_id),
+            "document_id": str(request.document_id),
+            "external_id": request.external_id,
+        }
 
 
 def test_section_context_policy_is_used_for_embedding_input(
     tmp_path, fake_embedder
 ) -> None:
+    request = _request(tmp_path)
     pipeline = _pipeline(
         fake_embedder, _client(), embedding_input_policy="section-context"
     )
-    result = pipeline.process(_request(tmp_path))
+    result = pipeline.process(request)
     embedded = fake_embedder.calls[0]
     assert len(embedded) == len(result.chunks)
     for text, draft in zip(embedded, result.chunks, strict=True):
-        assert text.startswith(f"{draft.section_path}\n")
+        assert text.startswith(f"{request.title}\n{draft.section_path}\n")
 
 
 def test_unsupported_normalization_version_is_rejected(tmp_path, fake_embedder) -> None:
@@ -215,3 +222,198 @@ def test_unsupported_normalization_version_is_rejected(tmp_path, fake_embedder) 
     with pytest.raises(IngestionError) as excinfo:
         pipeline.process(_request(tmp_path))
     assert excinfo.value.code == "unsupported_normalization_version"
+
+
+class _CancelAfterFirstBatchEmbedder:
+    model_name = "all-MiniLM-L6-v2"
+    revision = "test-revision"
+    dimension = 384
+    normalized = True
+    index_version = "test-index"
+    max_tokens = 256
+
+    def __init__(self, cancel: threading.Event) -> None:
+        self.cancel = cancel
+        self.calls = 0
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        self.cancel.set()
+        return [[0.1] * self.dimension for _ in texts]
+
+
+def test_cancellation_is_checked_between_embedding_batches(
+    tmp_path, fake_embedder
+) -> None:
+    cancel = threading.Event()
+    embedder = _CancelAfterFirstBatchEmbedder(cancel)
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(min_body_chars=10, embedding_batch_size=1),
+        embedder=embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+    )
+    with pytest.raises(IngestionError) as excinfo:
+        pipeline.process(_request(tmp_path, cancel_event=cancel))
+    assert excinfo.value.code == "ingestion_cancelled"
+    assert embedder.calls == 1
+
+
+def test_embedding_batch_size_is_honored(tmp_path, fake_embedder) -> None:
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(min_body_chars=10, embedding_batch_size=2),
+        embedder=fake_embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+    )
+    result = pipeline.process(_request(tmp_path))
+    assert len(fake_embedder.calls) == (len(result.chunks) + 1) // 2
+    assert all(len(batch) <= 2 for batch in fake_embedder.calls)
+    assert sum(len(batch) for batch in fake_embedder.calls) == len(result.chunks)
+
+
+def test_chunk_size_above_embedding_limit_is_rejected(tmp_path, fake_embedder) -> None:
+    with pytest.raises(IngestionError) as excinfo:
+        _pipeline(
+            fake_embedder,
+            _client(),
+            chunk_max_tokens=300,
+            chunk_overlap_tokens=10,
+        ).process(_request(tmp_path))
+    assert excinfo.value.code == "chunk_size_exceeds_embedding_limit"
+
+
+def test_special_tokens_are_reserved(tmp_path, fake_embedder) -> None:
+    with pytest.raises(IngestionError) as excinfo:
+        _pipeline(
+            fake_embedder,
+            _client(),
+            chunk_max_tokens=254,
+            chunk_overlap_tokens=10,
+            special_tokens=3,
+        ).process(_request(tmp_path))
+    assert excinfo.value.code == "chunk_size_exceeds_embedding_limit"
+
+
+class _OversizedChunker:
+    def chunk(self, document, *, title=None):
+        from rag.ingestion.types import ChunkSpan
+
+        text = "word " * 300
+        return [
+            ChunkSpan(
+                text=text,
+                char_start=0,
+                char_end=len(text),
+                page_start=1,
+                page_end=1,
+                section_path="1 Intro",
+                section_level=1,
+                token_count=300,
+            )
+        ]
+
+
+def test_embedding_inputs_are_never_silently_truncated(tmp_path, fake_embedder) -> None:
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(min_body_chars=10),
+        embedder=fake_embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+        chunker=_OversizedChunker(),
+    )
+    with pytest.raises(IngestionError) as excinfo:
+        pipeline.process(_request(tmp_path))
+    assert excinfo.value.code == "embedding_input_too_long"
+    assert fake_embedder.calls == []
+
+
+def test_section_context_stays_within_model_limit(tmp_path, fake_embedder) -> None:
+    from rag.ingestion.tokens import estimate_tokens
+
+    pipeline = _pipeline(
+        fake_embedder, _client(), embedding_input_policy="section-context"
+    )
+    pipeline.process(_request(tmp_path))
+    inputs = [text for batch in fake_embedder.calls for text in batch]
+    assert inputs
+    assert max(estimate_tokens(text) for text in inputs) + 2 <= 256
+
+
+def test_empty_title_is_resolved_from_arxiv_metadata(tmp_path, fake_embedder) -> None:
+    pipeline = _pipeline(
+        fake_embedder, _client(), embedding_input_policy="section-context"
+    )
+    pipeline.process(_request(tmp_path, title=""))
+    first_input = fake_embedder.calls[0][0]
+    assert first_input.startswith("Example Paper Title\n")
+
+
+def test_empty_title_falls_back_to_external_id(tmp_path, fake_embedder) -> None:
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(min_body_chars=10, embedding_input_policy="section-context"),
+        embedder=fake_embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+    )
+    pipeline.process(_request(tmp_path, title=""))
+    assert fake_embedder.calls[0][0].startswith("2401.00001\n")
+
+
+def test_max_pages_setting_is_honored(tmp_path, fake_embedder) -> None:
+    result = _pipeline(fake_embedder, _client(), max_pages=1).process(
+        _request(tmp_path)
+    )
+    assert result.page_count == 1
+    assert "max_pages_reached" in result.warnings
+
+
+def test_references_only_pdf_is_not_ready(tmp_path, fake_embedder) -> None:
+    references_page = [
+        (72, 740, "References", 14),
+        (
+            72,
+            720,
+            "[1] A. Author. A sufficiently long reference entry about PDF ingestion. "
+            "Journal of Examples, 2020.",
+        ),
+        (
+            72,
+            700,
+            "[2] B. Writer. Another sufficiently long reference entry about chunking. "
+            "Conference of Examples, 2021.",
+        ),
+    ]
+    pdf = build_pdf([references_page])
+    with pytest.raises(IngestionError) as excinfo:
+        _pipeline(fake_embedder, _client(pdf=pdf)).process(_request(tmp_path))
+    assert excinfo.value.code == "no_chunkable_text"
+
+
+class _PartialExtractor:
+    def extract(self, path, *, max_pages=None):
+        from rag.ingestion.types import Line, PageText, RawExtraction
+
+        return RawExtraction(
+            pages=[
+                PageText(
+                    number=1,
+                    width=612,
+                    height=792,
+                    lines=[
+                        Line(text="Some extracted text that is long enough.", page=1)
+                    ],
+                )
+            ],
+            parser_name="stub",
+            parser_version="1",
+            warnings=["page_2_extraction_failed"],
+        )
+
+
+def test_partial_extraction_is_not_marked_ready(tmp_path, fake_embedder) -> None:
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(min_body_chars=10),
+        embedder=fake_embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+        extractor=_PartialExtractor(),
+    )
+    with pytest.raises(IngestionError) as excinfo:
+        pipeline.process(_request(tmp_path))
+    assert excinfo.value.code == "partial_extraction"
