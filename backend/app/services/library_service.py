@@ -121,7 +121,7 @@ def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
                 if message == "cancel":
                     cancel_event.set()
                     return
-        except EOFError, OSError:
+        except (EOFError, OSError):
             return
 
     threading.Thread(
@@ -168,7 +168,7 @@ def _stop_worker(
 ) -> None:
     try:
         cancel_sender.send("cancel")
-    except BrokenPipeError, EOFError, OSError:
+    except (BrokenPipeError, EOFError, OSError):
         pass
     process.join(cancel_grace)
     if process.is_alive():
