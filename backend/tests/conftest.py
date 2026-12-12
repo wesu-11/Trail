@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import uuid
 
+import os
+os.environ["ENVIRONMENT"] = "test"
+os.environ["ALLOW_SQLITE"] = "true"
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
