@@ -12,7 +12,12 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health", response_model=HealthResponse)
-def health(
+def health() -> HealthResponse:
+    return HealthResponse(status="ok")
+
+
+@router.get("/health/rag", response_model=HealthResponse)
+def health_rag(
     response: Response,
     services=Depends(get_services),
 ) -> HealthResponse:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import multiprocessing
+import sys
 import threading
 import time
 import uuid
@@ -14,13 +14,15 @@ from app.providers import unavailable_rag_services
 from app.services.library_service import (
     INGESTION_REGISTRY,
     _release_when_stopped,
+    _stop_worker,
+    _worker_context,
 )
 
 
 def test_timeout_terminates_uncooperative_worker_and_allows_retry(
     client, bundle, settings, db_session
 ):
-    settings.ingestion_deadline_seconds = 0.05
+    settings.ingestion_deadline_seconds = 1.0
     bundle.ingestion.delay = 30
     bundle.ingestion.honor_cancel = False
 
@@ -46,9 +48,29 @@ def test_timeout_terminates_uncooperative_worker_and_allows_retry(
     assert len(bundle.ingestion.calls) == 2
 
 
+def test_timeout_requests_cooperative_cancellation(
+    client, bundle, settings, db_session
+):
+    settings.ingestion_deadline_seconds = 1.0
+    settings.ingestion_cancel_grace_seconds = 2.0
+    bundle.ingestion.delay = 30
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 504, response.text
+    paper_id = uuid.UUID(response.json()["error"]["details"]["paper_id"])
+
+    assert bundle.ingestion.finished.wait(2)
+    assert not INGESTION_REGISTRY.is_active(paper_id)
+
+
+def test_worker_context_prefers_forkserver_on_linux():
+    method = _worker_context().get_start_method()
+    expected = "forkserver" if sys.platform.startswith("linux") else "spawn"
+    assert method == expected
+
+
 def test_registry_is_held_until_worker_process_exits():
-    context = multiprocessing.get_context("fork")
-    process = context.Process(target=time.sleep, args=(0.2,), daemon=True)
+    process = _worker_context().Process(target=time.sleep, args=(0.2,), daemon=True)
     process.start()
     finished = threading.Event()
 
@@ -56,6 +78,25 @@ def test_registry_is_held_until_worker_process_exits():
 
     assert not finished.wait(0.05)
     assert finished.wait(2)
+
+
+def test_stop_worker_terminates_and_joins_before_returning():
+    context = _worker_context()
+    _, cancel_sender = context.Pipe(duplex=True)
+    process = context.Process(target=time.sleep, args=(30,), daemon=True)
+    process.start()
+
+    _stop_worker(
+        process,
+        cancel_sender,
+        cancel_grace=0.1,
+        kill_grace=1,
+    )
+
+    assert not process.is_alive()
+    process.join(1)
+    process.close()
+    cancel_sender.close()
 
 
 def test_unexpected_ingestion_error_returns_500(client, bundle, db_session):

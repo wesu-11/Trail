@@ -6,6 +6,7 @@ def test_openapi_lists_contract_endpoints(app):
     paths = schema["paths"]
     assert set(paths) == {
         "/api/v1/health",
+        "/api/v1/health/rag",
         "/api/v1/health/db",
         "/api/v1/discovery/papers",
         "/api/v1/library/papers",

@@ -1,8 +1,20 @@
 from __future__ import annotations
 
 
-def test_health(client):
+def test_health_is_liveness_only(client):
     response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "services": {}}
+
+
+def test_health_db_is_reported_separately(client):
+    response = client.get("/api/v1/health/db")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "services": {}}
+
+
+def test_health_rag_reports_available_components(client):
+    response = client.get("/api/v1/health/rag")
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
@@ -59,8 +71,11 @@ def test_health_reports_degraded_when_rag_services_are_missing(settings, bundle)
         session_factory=lambda: None,
     )
     with TestClient(application) as client:
-        response = client.get("/api/v1/health")
+        liveness = client.get("/api/v1/health")
+        response = client.get("/api/v1/health/rag")
 
+    assert liveness.status_code == 200
+    assert liveness.json()["status"] == "ok"
     assert response.status_code == 503
     body = response.json()
     assert body["status"] == "degraded"
