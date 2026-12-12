@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from app.config import Settings, build_index_version
 
@@ -60,3 +61,15 @@ def test_settings_uses_derived_index_version_by_default():
 def test_settings_index_version_override():
     settings = Settings(index_version_override="pinned-version")
     assert settings.index_version == "pinned-version"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("embedding_dim", 768),
+        ("embedding_model", "other-model"),
+    ],
+)
+def test_settings_rejects_non_minilm_embedding_configuration(field, value):
+    with pytest.raises(ValidationError):
+        Settings(**{field: value})

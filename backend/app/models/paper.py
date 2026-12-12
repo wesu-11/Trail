@@ -76,6 +76,10 @@ class Paper(Base):
             "status IN ('processing', 'ready', 'failed')",
             name="status",
         ),
+        CheckConstraint(
+            "status <> 'ready' OR (pdf_url IS NOT NULL AND length(trim(pdf_url)) > 0)",
+            name="ready_requires_pdf_url",
+        ),
         Index("ix_papers_status", "status"),
         Index("ix_papers_title", "title"),
         Index("ix_papers_index_version", "index_version"),

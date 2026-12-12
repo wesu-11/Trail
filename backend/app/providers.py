@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 from typing import Any
 
 from app.config import Settings
@@ -15,6 +16,8 @@ from app.interfaces import (
     RetrievedChunk,
     ValidationResult,
 )
+
+logger = logging.getLogger("trail.providers")
 
 
 def _unavailable(name: str) -> ServiceUnavailableError:
@@ -90,16 +93,32 @@ def unavailable_rag_services() -> RagServices:
 def load_rag_services(settings: Settings) -> RagServices:
     path = settings.rag_services_factory.strip()
     if not path:
+        logger.warning("RAG services are unavailable: RAG_SERVICES_FACTORY is empty.")
         return unavailable_rag_services()
     module_name, separator, attribute = path.partition(":")
     if not separator:
+        logger.warning(
+            "RAG services are unavailable: factory %r must use "
+            "'module:attribute' syntax.",
+            path,
+        )
         return unavailable_rag_services()
     try:
         module = importlib.import_module(module_name)
     except ImportError:
+        logger.warning(
+            "RAG services are unavailable: cannot import module %r.",
+            module_name,
+            exc_info=True,
+        )
         return unavailable_rag_services()
     factory = getattr(module, attribute, None)
     if not callable(factory):
+        logger.warning(
+            "RAG services are unavailable: %r has no callable %r.",
+            module_name,
+            attribute,
+        )
         return unavailable_rag_services()
     produced = factory(settings)
     if isinstance(produced, RagServices):
@@ -136,5 +155,28 @@ __all__ = [
     "UnavailableValidator",
     "build_app_services",
     "load_rag_services",
+    "service_availability",
     "unavailable_rag_services",
 ]
+
+
+def service_availability(services: AppServices) -> dict[str, str]:
+    components = {
+        "discovery": services.discovery,
+        "ingestion": services.rag.ingestion,
+        "retriever": services.rag.retriever,
+        "context_builder": services.rag.context_builder,
+        "generator": services.rag.generator,
+        "validator": services.rag.validator,
+    }
+    unavailable_types = (
+        UnavailableIngestion,
+        UnavailableRetriever,
+        UnavailableContextBuilder,
+        UnavailableGenerator,
+        UnavailableValidator,
+    )
+    return {
+        name: "unavailable" if isinstance(component, unavailable_types) else "ok"
+        for name, component in components.items()
+    }

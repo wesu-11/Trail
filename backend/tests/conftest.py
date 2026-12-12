@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import multiprocessing
 import uuid
 
 import pytest
@@ -25,6 +26,13 @@ def settings(tmp_path) -> Settings:
     )
 
 
+@pytest.fixture(scope="session")
+def mp_manager():
+    context = multiprocessing.get_context("fork")
+    with context.Manager() as manager:
+        yield manager
+
+
 @pytest.fixture(autouse=True)
 def reset_ingestion_registry():
     INGESTION_REGISTRY.clear()
@@ -33,8 +41,8 @@ def reset_ingestion_registry():
 
 
 @pytest.fixture
-def bundle(settings) -> FakeBundle:
-    return FakeBundle(settings)
+def bundle(settings, mp_manager) -> FakeBundle:
+    return FakeBundle(settings, mp_manager)
 
 
 @pytest.fixture

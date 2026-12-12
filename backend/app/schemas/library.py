@@ -51,6 +51,9 @@ class DocumentInfo(BaseModel):
     status: str
     page_count: int | None = None
     content_hash: str | None = None
+    parser_name: str | None = None
+    parser_version: str | None = None
+    warnings: list[str] = []
     extracted_at: datetime | None = None
     error: str | None = None
 
