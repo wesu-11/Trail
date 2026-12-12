@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <title>ArXiv Query</title>
+  <entry>
+    <id>http://arxiv.org/abs/2401.00001v2</id>
+    <published>2024-01-01T00:00:00Z</published>
+    <title>Example Paper Title</title>
+    <summary>An example abstract about ingestion.</summary>
+    <author><name>First Author</name></author>
+    <author><name>Second Author</name></author>
+    <link href="https://arxiv.org/abs/2401.00001v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2401.00001v2" rel="related" title="pdf" type="application/pdf"/>
+    <arxiv:primary_category term="cs.CL"/>
+    <category term="cs.CL"/>
+    <arxiv:doi>10.1000/example</arxiv:doi>
+    <arxiv:journal_ref>Example Venue 2024</arxiv:journal_ref>
+  </entry>
+</feed>
