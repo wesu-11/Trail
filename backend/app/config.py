@@ -1,6 +1,6 @@
 from __future__ import annotations
-import os
 
+import os
 import re
 from functools import lru_cache
 from typing import Literal
@@ -99,23 +99,20 @@ class Settings(BaseSettings):
         )
 
 
+def _sqlite_is_allowed() -> bool:
+    environment = (os.getenv("ENVIRONMENT") or "").strip().lower()
+    allow_sqlite = (os.getenv("ALLOW_SQLITE") or "").strip().lower()
+    return environment == "test" and allow_sqlite == "true"
+
+
 @lru_cache
 def get_settings() -> Settings:
     url = os.getenv("DATABASE_URL")
-    env = os.getenv("ENVIRONMENT")
-    allow_sqlite = os.getenv("ALLOW_SQLITE")
     if url:
         return Settings(database_url=url)
-    # If environment variables are explicitly set, enforce the rule
-    if env is not None and allow_sqlite is not None:
-        if env != "test" or not allow_sqlite:
-            raise RuntimeError(
-                "DATABASE_URL environment variable not set and "
-                "SQLite is not allowed in this environment. "
-                "Set ENVIRONMENT=test and ALLOW_SQLITE=true, "
-                "or provide DATABASE_URL."
-            )
-        # allowed: test env with sqlite
+    if _sqlite_is_allowed():
         return Settings(database_url="sqlite://")
-    # No env vars set: fall back to sqlite (development default)
-    return Settings(database_url="sqlite://")
+    raise RuntimeError(
+        "DATABASE_URL environment variable not set and SQLite is not allowed. "
+        "Set ENVIRONMENT=test and ALLOW_SQLITE=true, or provide DATABASE_URL."
+    )

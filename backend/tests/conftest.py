@@ -1,21 +1,30 @@
 from __future__ import annotations
 
-import uuid
-
 import os
-os.environ["ENVIRONMENT"] = "test"
-os.environ["ALLOW_SQLITE"] = "true"
+import uuid
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+os.environ["ENVIRONMENT"] = "test"
+os.environ["ALLOW_SQLITE"] = "true"
+
 import app.models  # noqa: F401
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.db import Base, create_engine_and_session_factory
 from app.main import create_app
 from app.models import Chunk
 from app.services.library_service import INGESTION_REGISTRY, _worker_context
 from tests.fakes import FakeBundle
+
+
+@pytest.fixture(autouse=True)
+def clear_settings_cache() -> Iterator[None]:
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture

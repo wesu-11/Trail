@@ -80,6 +80,11 @@ def create_engine_and_session_factory(database_url: str):
     from sqlalchemy import create_engine
     from sqlalchemy.pool import StaticPool
 
+    if not database_url:
+        raise RuntimeError(
+            "DATABASE_URL is required; refusing to use an empty database URL."
+        )
+
     kwargs: dict[str, Any] = {"pool_pre_ping": True}
     if database_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
