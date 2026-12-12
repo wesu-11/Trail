@@ -13,7 +13,6 @@ from app.interfaces import DiscoveryPaper
 ATOM = "{http://www.w3.org/2005/Atom}"
 ARXIV = "{http://arxiv.org/schemas/atom}"
 
-_ID_RE = re.compile(r"/abs/(?P<id>.+?)(?:v\d+)?$")
 _VERSION_RE = re.compile(r"v\d+$")
 
 
@@ -25,12 +24,19 @@ class RateLimitError(AppError):
 
 def normalize_external_id(raw: str) -> str:
     value = raw.strip()
-    if "/abs/" in value:
-        match = _ID_RE.search(value)
-        if match:
-            value = match.group("id")
+    if not value:
+        return ""
+    value = value.split("?", 1)[0].split("#", 1)[0]
+    for marker in ("/abs/", "/pdf/"):
+        index = value.find(marker)
+        if index != -1:
+            value = value[index + len(marker) :]
+            break
+    if value.lower().endswith(".pdf"):
+        value = value[:-4]
+    value = value.strip("/")
     value = _VERSION_RE.sub("", value)
-    return value
+    return value.strip("/")
 
 
 def _text(element: ET.Element, path: str) -> str | None:

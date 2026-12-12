@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
-from sqlalchemy import JSON, MetaData, TypeDecorator
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, MetaData, TypeDecorator, Uuid
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -46,6 +47,35 @@ class JSONBType(TypeDecorator):
         return dialect.type_descriptor(JSON())
 
 
+class UUIDArray(TypeDecorator):
+    impl = JSON
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: Dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(ARRAY(Uuid()))
+        return dialect.type_descriptor(JSON())
+
+    def process_bind_param(self, value, dialect: Dialect):
+        if value is None:
+            return None
+        identifiers = [
+            item if isinstance(item, uuid.UUID) else uuid.UUID(str(item))
+            for item in value
+        ]
+        if dialect.name == "postgresql":
+            return identifiers
+        return [str(item) for item in identifiers]
+
+    def process_result_value(self, value, dialect: Dialect):
+        if value is None:
+            return None
+        return [
+            item if isinstance(item, uuid.UUID) else uuid.UUID(str(item))
+            for item in value
+        ]
+
+
 def create_engine_and_session_factory(database_url: str):
     from sqlalchemy import create_engine
     from sqlalchemy.pool import StaticPool
@@ -63,6 +93,7 @@ def create_engine_and_session_factory(database_url: str):
 __all__ = [
     "Base",
     "JSONBType",
+    "UUIDArray",
     "Vector384",
     "create_engine_and_session_factory",
 ]

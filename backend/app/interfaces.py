@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
@@ -66,6 +67,19 @@ class IngestionRequest:
     authors: list[Any]
     data_dir: str
     deadline_seconds: float
+    cancel_event: threading.Event | None = field(default=None, repr=False)
+
+    @property
+    def cancelled(self) -> bool:
+        return self.cancel_event is not None and self.cancel_event.is_set()
+
+    def raise_if_cancelled(self) -> None:
+        if self.cancelled:
+            raise IngestionError(
+                "Ingestion was cancelled.",
+                code="ingestion_cancelled",
+                retryable=True,
+            )
 
 
 @dataclass(slots=True)

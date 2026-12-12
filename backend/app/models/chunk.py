@@ -23,6 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base, JSONBType, Vector384
 
 if TYPE_CHECKING:
+    from app.models.citation import Citation
     from app.models.document import Document
     from app.models.paper import Paper
 
@@ -61,6 +62,10 @@ class Chunk(Base):
 
     document: Mapped[Document] = relationship(back_populates="chunks")
     paper: Mapped[Paper] = relationship()
+    citations: Mapped[list[Citation]] = relationship(
+        back_populates="chunk",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         UniqueConstraint(

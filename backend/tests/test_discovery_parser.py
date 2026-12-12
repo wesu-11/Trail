@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 import httpx
+import pytest
 
 from app.discovery import ArxivDiscoveryProvider, normalize_external_id
 
@@ -35,6 +36,26 @@ def test_normalize_external_id():
     assert normalize_external_id("2401.00001") == "2401.00001"
     assert normalize_external_id("2401.00001v3") == "2401.00001"
     assert normalize_external_id("https://arxiv.org/abs/2401.00001v2") == "2401.00001"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2401.00001", "2401.00001"),
+        ("2401.00001v3", "2401.00001"),
+        ("https://arxiv.org/abs/2401.00001", "2401.00001"),
+        ("https://arxiv.org/abs/2401.00001v2", "2401.00001"),
+        ("https://arxiv.org/pdf/2401.00001", "2401.00001"),
+        ("https://arxiv.org/pdf/2401.00001v7.pdf", "2401.00001"),
+        ("http://export.arxiv.org/abs/2401.00001?context=cs", "2401.00001"),
+        ("https://arxiv.org/pdf/2401.00001#section", "2401.00001"),
+        ("https://arxiv.org/abs/cs/0601001v1", "cs/0601001"),
+        ("https://arxiv.org/abs/2401.00001v2/", "2401.00001"),
+        ("   ", ""),
+    ],
+)
+def test_normalize_external_id_handles_urls_and_versions(raw, expected):
+    assert normalize_external_id(raw) == expected
 
 
 def test_discovery_parses_atom_feed():
