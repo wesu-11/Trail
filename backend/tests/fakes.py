@@ -1,0 +1,282 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+from app.interfaces import (
+    AppServices,
+    ClaimResult,
+    ContextBundle,
+    DiscoveryPaper,
+    GenerationError,
+    IngestionError,
+    IngestionRequest,
+    IngestionResult,
+    RagServices,
+    RetrievedChunk,
+    ValidatedCitation,
+    ValidationResult,
+)
+
+SAMPLE_TEXT = "The model used a dropout rate of 0.5. This is the method section."
+SAMPLE_QUOTE = "dropout rate of 0.5"
+SAMPLE_CHUNK_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
+
+
+def sample_paper(external_id: str = "2401.00001") -> DiscoveryPaper:
+    return DiscoveryPaper(
+        external_id=external_id,
+        title="Example Paper",
+        authors=["First Author", "Second Author"],
+        url=f"https://arxiv.org/abs/{external_id}",
+        source="arxiv",
+        published=date(2024, 1, 1),
+        abstract="Optional abstract text.",
+        pdf_url=f"https://arxiv.org/pdf/{external_id}",
+    )
+
+
+class FakeDiscovery:
+    def __init__(self) -> None:
+        self.papers = [sample_paper()]
+        self.search_calls: list[tuple[str, int, int]] = []
+        self.get_calls: list[str] = []
+
+    def search(self, query: str, limit: int, offset: int) -> list[DiscoveryPaper]:
+        self.search_calls.append((query, limit, offset))
+        return self.papers[offset : offset + limit]
+
+    def get_paper(self, external_id: str) -> DiscoveryPaper | None:
+        self.get_calls.append(external_id)
+        for paper in self.papers:
+            if paper.external_id == external_id:
+                return paper
+        return None
+
+
+class FakeIngestion:
+    def __init__(self) -> None:
+        self.calls: list[IngestionRequest] = []
+        self.error: Exception | None = None
+        self.chunk_count = 2
+
+    def process(self, request: IngestionRequest) -> IngestionResult:
+        self.calls.append(request)
+        if self.error is not None:
+            raise self.error
+        chunks = []
+        for index in range(self.chunk_count):
+            chunks.append(
+                {
+                    "chunk_index": index,
+                    "text": SAMPLE_TEXT,
+                    "embedding": [0.01] * 384,
+                    "section_path": "3 Method",
+                    "section_level": 1,
+                    "page_start": 4,
+                    "page_end": 4,
+                    "char_start": 1200,
+                    "char_end": 1800,
+                    "token_count": 12,
+                    "quality_flags": None,
+                    "metadata": None,
+                }
+            )
+        return IngestionResult(
+            storage_path=f"/data/{request.external_id}.pdf",
+            content_hash="a" * 64,
+            chunks=[_chunk(chunk) for chunk in chunks],
+            embedding_model="all-MiniLM-L6-v2",
+            embedding_revision="test-revision",
+            embedding_dim=384,
+            embedding_normalized=True,
+            index_version="minilm-l6-v2__dim384__chunk-v1",
+            chunking_version="v1",
+            page_count=8,
+            references=["Reference one", "Reference two"],
+            warnings=[],
+            processing_time_ms=250,
+        )
+
+    def fail(self, error: Exception) -> None:
+        self.error = error
+
+
+def _chunk(data: dict):
+    from app.interfaces import ChunkDraft
+
+    return ChunkDraft(**data)
+
+
+class FakeRetriever:
+    def __init__(self) -> None:
+        self.empty = False
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, list[uuid.UUID], int, str]] = []
+        self.chunk_id = SAMPLE_CHUNK_ID
+        self.text = SAMPLE_TEXT
+        self.score = 0.82
+
+    def retrieve(
+        self,
+        question: str,
+        paper_ids: list[uuid.UUID],
+        limit: int,
+        index_version: str,
+    ) -> list[RetrievedChunk]:
+        self.calls.append((question, paper_ids, limit, index_version))
+        if self.error is not None:
+            raise self.error
+        if self.empty or not paper_ids:
+            return []
+        return [
+            RetrievedChunk(
+                chunk_id=self.chunk_id,
+                paper_id=paper_ids[0],
+                text=self.text,
+                score=self.score,
+                section_path="3 Method",
+                page_start=4,
+                page_end=4,
+                char_start=1200,
+                char_end=1800,
+            )
+        ]
+
+
+class FakeContextBuilder:
+    def __init__(self) -> None:
+        self.error: Exception | None = None
+        self.calls = 0
+
+    def build(
+        self,
+        chunks: list[RetrievedChunk],
+        question: str,
+        *,
+        token_budget: int = 6000,
+        max_chunks: int = 8,
+    ) -> ContextBundle:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        prompt = "\n\n".join(f"[{chunk.chunk_id}] {chunk.text}" for chunk in chunks)
+        return ContextBundle(prompt=prompt, chunks=chunks, estimated_tokens=50)
+
+
+class FakeGenerator:
+    provider_name = "fake"
+    model_name = "fake-model"
+
+    def __init__(self) -> None:
+        self.error: Exception | None = None
+        self.output: dict = {
+            "answer": "The model used a dropout rate of 0.5.",
+            "claims": [
+                {
+                    "text": "The model used a dropout rate of 0.5.",
+                    "chunk_id": str(SAMPLE_CHUNK_ID),
+                    "quote": SAMPLE_QUOTE,
+                }
+            ],
+            "insufficient_evidence": False,
+            "reason": None,
+        }
+        self.calls = 0
+
+    def generate_structured(
+        self,
+        prompt: str,
+        schema: dict,
+        *,
+        temperature: float = 0.1,
+        max_tokens: int | None = None,
+    ) -> dict:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return self.output
+
+
+class FakeValidator:
+    def __init__(self) -> None:
+        self.error: Exception | None = None
+        self.result: ValidationResult | None = None
+        self.calls = 0
+
+    def validate(
+        self,
+        model_output: dict,
+        retrieved_chunks: list[RetrievedChunk],
+    ) -> ValidationResult:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        if self.result is not None:
+            return self.result
+        if not retrieved_chunks:
+            return ValidationResult(
+                answer_text="Insufficient evidence.",
+                verification_status="insufficient",
+                insufficient_evidence=True,
+            )
+        chunk = retrieved_chunks[0]
+        return ValidationResult(
+            answer_text="The model used a dropout rate of 0.5.",
+            verification_status="verified",
+            insufficient_evidence=False,
+            claims=[
+                ClaimResult(
+                    text="The model used a dropout rate of 0.5.",
+                    chunk_id=chunk.chunk_id,
+                    verified=True,
+                )
+            ],
+            citations=[
+                ValidatedCitation(
+                    chunk_id=chunk.chunk_id,
+                    claim_index=0,
+                    quote=SAMPLE_QUOTE,
+                    support_status="verified",
+                )
+            ],
+        )
+
+
+class FakeBundle:
+    def __init__(self) -> None:
+        self.discovery = FakeDiscovery()
+        self.ingestion = FakeIngestion()
+        self.retriever = FakeRetriever()
+        self.context_builder = FakeContextBuilder()
+        self.generator = FakeGenerator()
+        self.validator = FakeValidator()
+
+    def app_services(self) -> AppServices:
+        return AppServices(
+            discovery=self.discovery,
+            rag=RagServices(
+                ingestion=self.ingestion,
+                retriever=self.retriever,
+                context_builder=self.context_builder,
+                generator=self.generator,
+                validator=self.validator,
+            ),
+        )
+
+
+__all__ = [
+    "FakeBundle",
+    "FakeContextBuilder",
+    "FakeDiscovery",
+    "FakeGenerator",
+    "FakeIngestion",
+    "FakeRetriever",
+    "FakeValidator",
+    "IngestionError",
+    "GenerationError",
+    "SAMPLE_CHUNK_ID",
+    "SAMPLE_QUOTE",
+    "SAMPLE_TEXT",
+    "sample_paper",
+]
