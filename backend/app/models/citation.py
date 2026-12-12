@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.answer import Answer
+    from app.models.chunk import Chunk
+
+
+class Citation(Base):
+    __tablename__ = "citations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    answer_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("answers.id", ondelete="CASCADE"), nullable=False
+    )
+    claim_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False
+    )
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    char_start: Mapped[int | None] = mapped_column(Integer)
+    char_end: Mapped[int | None] = mapped_column(Integer)
+    support_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    verification_method: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="quote_match"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    answer: Mapped[Answer] = relationship(back_populates="citations")
+    chunk: Mapped[Chunk] = relationship()
+
+    __table_args__ = (
+        CheckConstraint(
+            "support_status IN ('verified', 'unsupported')",
+            name="support_status",
+        ),
+        UniqueConstraint(
+            "answer_id",
+            "claim_index",
+            "chunk_id",
+            name="uq_citations_answer_id_claim_index_chunk_id",
+        ),
+        Index("ix_citations_answer_id", "answer_id"),
+        Index("ix_citations_chunk_id", "chunk_id"),
+        Index("ix_citations_answer_id_claim_index", "answer_id", "claim_index"),
+    )

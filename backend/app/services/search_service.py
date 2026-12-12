@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.errors import (
+    AppError,
+    IndexVersionMismatchError,
+    PaperNotFoundError,
+    PaperNotReadyError,
+    UpstreamError,
+    UpstreamTimeoutError,
+)
+from app.interfaces import PipelineError, RetrievedChunk
+from app.models import Paper
+from app.schemas.search import SearchResponse, SearchResult
+
+
+def assert_paper_searchable(
+    session: Session, settings: Settings, paper_id: uuid.UUID
+) -> Paper:
+    paper = session.get(Paper, paper_id)
+    if paper is None:
+        raise PaperNotFoundError(details={"paper_id": str(paper_id)})
+    if paper.status != "ready":
+        raise PaperNotReadyError(
+            details={"paper_id": str(paper_id), "status": paper.status}
+        )
+    if paper.index_version != settings.index_version:
+        raise IndexVersionMismatchError(
+            details={
+                "paper_id": str(paper_id),
+                "paper_index_version": paper.index_version,
+                "current_index_version": settings.index_version,
+            }
+        )
+    return paper
+
+
+class SearchService:
+    def __init__(self, session: Session, services, settings: Settings):
+        self.session = session
+        self.services = services
+        self.settings = settings
+
+    def search(self, paper_id: uuid.UUID, query: str, limit: int) -> SearchResponse:
+        paper = assert_paper_searchable(self.session, self.settings, paper_id)
+        try:
+            chunks = self.services.rag.retriever.retrieve(
+                query,
+                [paper.id],
+                limit,
+                paper.index_version,
+            )
+        except PipelineError as exc:
+            raise self._upstream_error(exc) from exc
+
+        results = [self._to_result(chunk, paper.title) for chunk in chunks]
+        return SearchResponse(query=query, results=results)
+
+    def _upstream_error(self, exc: PipelineError) -> AppError:
+        if "timeout" in exc.code.lower():
+            return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
+        return UpstreamError(exc.message, code=exc.code, details=exc.details)
+
+    def _to_result(self, chunk: RetrievedChunk, title: str) -> SearchResult:
+        return SearchResult(
+            chunk_id=chunk.chunk_id,
+            paper_id=chunk.paper_id,
+            title=title,
+            score=float(chunk.score),
+            text=chunk.text,
+            section_path=chunk.section_path,
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            char_start=chunk.char_start,
+            char_end=chunk.char_end,
+        )
