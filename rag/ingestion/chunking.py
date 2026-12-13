@@ -13,6 +13,7 @@ import re
 
 from rag.ingestion.config import IngestionConfig
 from rag.ingestion.context import embedding_context_prefix
+from rag.ingestion.contracts import IngestionError
 from rag.ingestion.tokens import TokenCounter, estimate_tokens
 from rag.ingestion.types import ChunkSpan, SectionNode, StructuredDocument
 
@@ -93,24 +94,30 @@ class SectionAwareChunker:
             section_text = document.text[start:end]
             if not section_text.strip():
                 continue
+            prefix = embedding_context_prefix(
+                self.config.embedding_input_policy, title, section.path
+            )
             budget = self._content_budget(title, section.path)
             for chunk_start, chunk_end, flags in self._split(
                 section_text, start, budget
             ):
-                chunk_text = document.text[chunk_start:chunk_end]
-                chunks.append(
-                    ChunkSpan(
-                        text=chunk_text,
-                        char_start=chunk_start,
-                        char_end=chunk_end,
-                        page_start=document.page_for_offset(chunk_start),
-                        page_end=document.page_for_offset(chunk_end - 1),
-                        section_path=section.path,
-                        section_level=section.level,
-                        token_count=self.token_counter(chunk_text),
-                        quality_flags=flags,
+                for final_start, final_end, final_flags in self._fit(
+                    document.text, chunk_start, chunk_end, flags, prefix, budget
+                ):
+                    chunk_text = document.text[final_start:final_end]
+                    chunks.append(
+                        ChunkSpan(
+                            text=chunk_text,
+                            char_start=final_start,
+                            char_end=final_end,
+                            page_start=document.page_for_offset(final_start),
+                            page_end=document.page_for_offset(final_end - 1),
+                            section_path=section.path,
+                            section_level=section.level,
+                            token_count=self.token_counter(chunk_text),
+                            quality_flags=final_flags,
+                        )
                     )
-                )
         return chunks
 
     def _include_section(self, section: SectionNode) -> bool:
@@ -164,12 +171,15 @@ class SectionAwareChunker:
                 continue
 
             end = index
-            tokens = 0
             while end < len(sentences):
-                candidate = span_tokens(sentences[end])
-                if end > index and tokens + candidate > max_tokens:
+                # Count the joined slice: summing per-sentence counts misses
+                # tokens created by subword merges across sentence boundaries.
+                if (
+                    end > index
+                    and span_tokens((sentences[index][0], sentences[end][1]))
+                    > max_tokens
+                ):
                     break
-                tokens += candidate
                 end += 1
             pieces.append((sentences[index][0], sentences[end - 1][1], None))
             if end >= len(sentences):
@@ -186,30 +196,84 @@ class SectionAwareChunker:
             index = next_index if next_index > index else end
         return pieces
 
+    def _fit(
+        self,
+        document_text: str,
+        start: int,
+        end: int,
+        flags: dict[str, object] | None,
+        prefix: str,
+        budget: int,
+    ):
+        """Guarantee every emitted chunk fits the embedding limit.
+
+        The exact check includes the section context prefix, so context and
+        text are measured together.  A piece that still exceeds the limit is
+        hard-split on word (then character) boundaries; every emitted span is a
+        slice of the document so no text is dropped or truncated.
+        """
+
+        limit = self.config.chunk_max_tokens
+
+        def fits(piece_start: int, piece_end: int) -> bool:
+            return (
+                self.token_counter(prefix + document_text[piece_start:piece_end])
+                <= limit
+            )
+
+        pending = [(start, end, flags)]
+        while pending:
+            piece_start, piece_end, piece_flags = pending.pop(0)
+            if fits(piece_start, piece_end):
+                yield piece_start, piece_end, piece_flags
+                continue
+            pieces = self._hard_split(
+                document_text[piece_start:piece_end], piece_start, budget
+            )
+            if len(pieces) == 1 and pieces[0] == (piece_start, piece_end):
+                raise IngestionError(
+                    "The embedding context leaves no room for chunk text.",
+                    code="chunk_size_exceeds_embedding_limit",
+                    details={
+                        "context_tokens": self.token_counter(prefix),
+                        "chunk_max_tokens": limit,
+                    },
+                )
+            pending[0:0] = [
+                (piece_begin, piece_end_, piece_flags or {"oversized_sentence": True})
+                for piece_begin, piece_end_ in pieces
+            ]
+
     def _hard_split(
         self, text: str, base: int, max_tokens: int
     ) -> list[tuple[int, int]]:
         pieces: list[tuple[int, int]] = []
         current_start: int | None = None
         current_end = 0
-        current_tokens = 0
         for word_start, word_end in _word_spans(text, base):
-            word_tokens = self.token_counter(text[word_start - base : word_end - base])
-            if word_tokens > max_tokens:
+            # Count the joined span, whitespace included: summing word counts
+            # would let the separators between them overflow the budget.
+            if (
+                self.token_counter(text[word_start - base : word_end - base])
+                > max_tokens
+            ):
                 if current_start is not None:
                     pieces.append((current_start, current_end))
-                    current_start, current_tokens = None, 0
+                    current_start = None
                 pieces.extend(
                     self._split_long_word(text, base, word_start, word_end, max_tokens)
                 )
                 continue
-            if current_start is not None and current_tokens + word_tokens > max_tokens:
+            if (
+                current_start is not None
+                and self.token_counter(text[current_start - base : word_end - base])
+                > max_tokens
+            ):
                 pieces.append((current_start, current_end))
-                current_start, current_tokens = None, 0
+                current_start = None
             if current_start is None:
                 current_start = word_start
             current_end = word_end
-            current_tokens += word_tokens
         if current_start is not None:
             pieces.append((current_start, current_end))
         return pieces

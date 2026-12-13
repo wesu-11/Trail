@@ -122,6 +122,26 @@ class MiniLMEmbedder:
         )
         return model
 
+    # -- exact token accounting -------------------------------------------
+    def count_tokens(self, text: str) -> int:
+        """Exact tokenizer count for ``text``, excluding special tokens.
+
+        This is the counter ingestion chunking must use: the approximate
+        counter underestimates WordPiece counts for math, citations and
+        hyphenated compounds, which produced chunks longer than the model's
+        256-token limit.  Special tokens are accounted for separately by the
+        pipeline (``IngestionConfig.special_tokens``).
+        """
+
+        tokenizer = self.model.tokenizer
+        return len(
+            tokenizer(
+                text,
+                add_special_tokens=False,
+                truncation=False,
+            )["input_ids"]
+        )
+
     # -- embedding --------------------------------------------------------
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if not texts:

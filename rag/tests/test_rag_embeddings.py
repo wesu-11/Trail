@@ -97,3 +97,25 @@ def test_unpinned_revision_is_rejected_before_loading():
     with pytest.raises(IngestionError) as excinfo:
         _ = embedder.model
     assert excinfo.value.code == "embedding_revision_unset"
+
+
+def test_count_tokens_matches_the_real_tokenizer(embedder):
+    text = "Attention is all you need: 6 layers, 8 heads and d_model = 512."
+    tokenizer = embedder.model.tokenizer
+    expected = len(tokenizer(text, add_special_tokens=False)["input_ids"])
+    assert embedder.count_tokens(text) == expected
+
+
+def test_count_tokens_excludes_special_tokens(embedder):
+    text = "We use a dropout rate of 0.5 in every layer."
+    tokenizer = embedder.model.tokenizer
+    with_specials = len(tokenizer(text, add_special_tokens=True)["input_ids"])
+    assert embedder.count_tokens(text) + 2 == with_specials
+
+
+def test_count_tokens_handles_math_and_hyphens(embedder):
+    text = "softmax(QK^T/sqrt(d_k))V state-of-the-art 1e-4 [38]"
+    tokenizer = embedder.model.tokenizer
+    assert embedder.count_tokens(text) == len(
+        tokenizer(text, add_special_tokens=False)["input_ids"]
+    )

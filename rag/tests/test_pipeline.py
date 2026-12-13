@@ -417,3 +417,26 @@ def test_partial_extraction_is_not_marked_ready(tmp_path, fake_embedder) -> None
     with pytest.raises(IngestionError) as excinfo:
         pipeline.process(_request(tmp_path))
     assert excinfo.value.code == "partial_extraction"
+
+
+def test_build_pipeline_uses_the_embedder_tokenizer(fake_embedder) -> None:
+    from rag.ingestion.factory import build_pipeline
+
+    class ExactEmbedder:
+        model_name = "all-MiniLM-L6-v2"
+        revision = "test-revision"
+        dimension = 384
+        normalized = True
+        index_version = "test-index"
+        max_tokens = 256
+
+        def count_tokens(self, text: str) -> int:
+            return len(text) * 2
+
+        def embed_documents(self, texts):
+            return [[0.0] * 384 for _ in texts]
+
+    pipeline = build_pipeline(object(), embedder=ExactEmbedder())
+    # Chunking must use the exact counter, not the approximate default.
+    assert pipeline.token_counter("abcd") == 8
+    assert pipeline.chunker.token_counter("abcd") == 8
