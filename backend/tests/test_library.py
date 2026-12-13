@@ -389,3 +389,111 @@ def test_discovery_runs_without_holding_a_row_lock(client, bundle):
 
     assert response.status_code == 200, response.text
     assert locks_when_discovery_ran == [[]]
+
+
+def test_locked_query_refreshes_state_changed_by_another_session(
+    tmp_path, bundle, settings
+):
+    """Regression: the post-lock check must see committed changes from another session.
+
+    ``session_a`` loaded the paper before ``session_b`` claimed it.  The plain
+    and locked selects both hit the identity map, so without
+    ``populate_existing`` the service would see the stale ``failed`` status and
+    start a second ingestion for a paper that is already being processed.
+    """
+
+    from app.db import Base, create_engine_and_session_factory
+    from app.errors import PaperProcessingError
+
+    engine, factory = create_engine_and_session_factory(
+        f"sqlite:///{tmp_path / 'concurrent.db'}"
+    )
+    Base.metadata.create_all(engine)
+    try:
+        paper_id = uuid.uuid4()
+        session_a = factory()
+        session_a.add(
+            Paper(
+                id=paper_id,
+                source="arxiv",
+                external_id="2401.00001",
+                title="Example Paper",
+                authors=[],
+                pdf_url="https://arxiv.org/pdf/2401.00001",
+                status="failed",
+                index_version=settings.index_version,
+            )
+        )
+        session_a.commit()
+        loaded = session_a.get(Paper, paper_id)
+        assert loaded.status == "failed"
+        session_a.commit()  # end the read transaction, keep the identity map
+
+        session_b = factory()
+        claimed = session_b.get(Paper, paper_id)
+        claimed.status = "processing"
+        claimed.processing_started_at = datetime.now(UTC)
+        session_b.commit()
+        session_b.close()
+
+        # The identity-mapped object in session A is still stale...
+        assert loaded.status == "failed"
+
+        with pytest.raises(PaperProcessingError):
+            LibraryService(session_a, bundle.app_services(), settings).add_paper(
+                "2401.00001"
+            )
+        # ...and no second ingestion was started.
+        assert len(bundle.ingestion.calls) == 0
+        session_a.close()
+    finally:
+        engine.dispose()
+
+
+def test_insert_race_reuses_already_processed_paper(tmp_path, bundle, settings):
+    """A losing insert race returns the winner's finished paper, not a 409."""
+
+    from app.db import Base, create_engine_and_session_factory
+    from app.services.library_service import LibraryService
+
+    engine, factory = create_engine_and_session_factory(
+        f"sqlite:///{tmp_path / 'insert_race.db'}"
+    )
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+    session_a = factory()
+    original = bundle.discovery.get_paper
+
+    def racing_get_paper(external_id):
+        # Another request completes the paper between our miss and our insert.
+        session_b = factory()
+        try:
+            session_b.add(
+                Paper(
+                    id=uuid.uuid4(),
+                    source="arxiv",
+                    external_id=external_id,
+                    title="Example Paper",
+                    authors=[],
+                    pdf_url="https://arxiv.org/pdf/2401.00001",
+                    status="ready",
+                    index_version=settings.index_version,
+                )
+            )
+            session_b.commit()
+        finally:
+            session_b.close()
+        return original(external_id)
+
+    bundle.discovery.get_paper = racing_get_paper
+    try:
+        response = LibraryService(session_a, bundle.app_services(), settings).add_paper(
+            "2401.00001"
+        )
+        assert response.status == "ready"
+        assert response.reused is True
+        assert len(bundle.ingestion.calls) == 0
+    finally:
+        session_a.close()
+        engine.dispose()

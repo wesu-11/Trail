@@ -348,3 +348,258 @@ def test_claim_supported_by_quote_is_directly_testable():
         claim_supported_by_quote("Accuracy was 90%.", "dropout rate of 0.5")
         == "claim_number_not_in_quote"
     )
+
+
+# -- clause-level negation and contractions --------------------------------
+
+
+def test_negated_contraction_is_not_verified_against_positive_quote(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "The encoder doesn't use dropout.",
+        "dropout rate of 0.5 in every layer",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+    assert result.verification_status == "insufficient"
+
+
+def test_negation_in_another_clause_does_not_verify_contradiction(validator):
+    source = make_chunk(
+        text=(
+            "We do not use dropout in the decoder; "
+            "the encoder uses dropout in every layer."
+        )
+    )
+    # The claim contradicts the clause that actually talks about the encoder,
+    # even though the quote contains a negation elsewhere.
+    result = _claim(
+        validator,
+        source,
+        "Dropout is not used in the encoder.",
+        "We do not use dropout in the decoder; the encoder uses dropout",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+    assert result.verification_status == "insufficient"
+
+
+def test_negation_in_another_clause_does_not_reject_supported_claim(validator):
+    source = make_chunk(
+        text=(
+            "We do not use dropout in the decoder; "
+            "the encoder uses dropout in every layer."
+        )
+    )
+    result = _claim(
+        validator,
+        source,
+        "The encoder uses dropout.",
+        "We do not use dropout in the decoder; the encoder uses dropout",
+    )
+    assert result.verification_status == "verified"
+
+
+def test_negation_in_matching_clause_is_verified(validator):
+    source = make_chunk(
+        text=(
+            "We do not use dropout in the decoder; "
+            "the encoder uses dropout in every layer."
+        )
+    )
+    result = _claim(
+        validator,
+        source,
+        "Dropout is not used in the decoder.",
+        "We do not use dropout in the decoder; the encoder uses dropout",
+    )
+    assert result.verification_status == "verified"
+
+
+def test_no_longer_counts_as_negation(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "Dropout is no longer used.",
+        "dropout rate of 0.5 in every layer",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+
+
+# -- non-Latin claims ------------------------------------------------------
+
+
+def test_unrelated_chinese_claim_is_not_auto_verified(validator, chunk):
+    # No Chinese token occurs in the English quote: the claim must not pass
+    # just because tokenization found nothing to check.
+    result = _claim(
+        validator,
+        chunk,
+        "该模型有十二层注意力。",
+        "dropout rate of 0.5",
+    )
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+    assert result.verification_status == "insufficient"
+
+
+def test_chinese_claim_cannot_verify_on_a_shared_latin_word_only(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "该模型有十二层 dropout。",
+        "dropout rate of 0.5",
+    )
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+
+
+def test_chinese_claim_matching_chinese_quote_is_verified(validator):
+    source = make_chunk(text="本模型使用了 Dropout 和 Adam 优化器。")
+    result = _claim(validator, source, "本模型使用了 dropout。", "本模型使用了 Dropout")
+    assert result.verification_status == "verified"
+
+
+def test_chinese_negation_is_detected(validator):
+    source = make_chunk(text="模型使用了 dropout。")
+    result = _claim(validator, source, "模型不使用 dropout。", "模型使用了 dropout")
+    assert result.claims[0].reason == "claim_negation_mismatch"
+
+
+def test_unrelated_cyrillic_claim_is_not_auto_verified(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "Модель использует двенадцать слоёв внимания.",
+        "dropout rate of 0.5",
+    )
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+
+
+def test_cyrillic_claim_matching_cyrillic_quote_is_verified(validator):
+    source = make_chunk(text="Мы используем dropout со скоростью 0.5 в каждом слое.")
+    result = _claim(
+        validator,
+        source,
+        "Мы используем dropout 0.5.",
+        "Мы используем dropout со скоростью 0.5",
+    )
+    assert result.verification_status == "verified"
+
+
+def test_cyrillic_word_order_is_preserved(validator):
+    # Same words, reversed roles: "the dog bites the cat" is not "the cat bites
+    # the dog", even though every word appears in the quote.
+    source = make_chunk(text="Кошка кусает собаку на улице.")
+    result = _claim(
+        validator,
+        source,
+        "Собака кусает кошку.",
+        "Кошка кусает собаку",
+    )
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+    assert result.verification_status == "insufficient"
+
+
+def test_cyrillic_negation_is_detected(validator):
+    source = make_chunk(text="Модель использует dropout.")
+    result = _claim(
+        validator, source, "Модель не использует dropout.", "Модель использует dropout"
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+
+
+# -- CJK character order ---------------------------------------------------
+
+
+def test_cjk_character_order_is_preserved(validator):
+    # 猫咬狗 (the cat bites the dog) must not match 狗咬猫 (the dog bites the cat).
+    source = make_chunk(text="在这个故事里，狗咬了猫，猫就逃跑了。")
+    result = _claim(validator, source, "猫咬狗。", "狗咬了猫，猫就逃跑了")
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+    assert result.verification_status == "insufficient"
+
+
+def test_cjk_subsequence_with_interleaved_characters_is_verified(validator):
+    source = make_chunk(text="猫轻轻地咬了狗一口，然后跑开了。")
+    result = _claim(validator, source, "猫咬狗。", "猫轻轻地咬了狗一口，然后跑开了")
+    assert result.verification_status == "verified"
+
+
+# -- "and" compounds and negation ------------------------------------------
+
+
+def test_and_compound_supported_positive_with_unrelated_negative_is_rejected(
+    validator, chunk
+):
+    result = _claim(
+        validator,
+        chunk,
+        "Dropout is used and the moon is not blue.",
+        "dropout rate of 0.5",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+    assert result.verification_status == "insufficient"
+
+
+def test_and_compound_contradicted_claim_with_valid_clause_is_rejected(
+    validator, chunk
+):
+    result = _claim(
+        validator,
+        chunk,
+        "Dropout is not used and the encoder has layers.",
+        "dropout rate of 0.5 in every layer of the encoder",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+    assert result.verification_status == "insufficient"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Dropout is used and the moon is not blue.",
+        "The moon is not blue and dropout is used.",
+        "Dropout is not used and the encoder has layers.",
+        "The encoder has layers and dropout is not used.",
+    ],
+)
+def test_and_compound_mixed_polarity_is_rejected_in_both_orders(
+    validator, chunk, claim
+):
+    result = _claim(
+        validator,
+        chunk,
+        claim,
+        "dropout rate of 0.5 in every layer of the encoder",
+    )
+    assert result.claims[0].verified is False
+    assert result.verification_status == "insufficient"
+
+
+def test_and_compound_with_both_clauses_supported_is_verified(validator):
+    source = make_chunk(text="We use dropout and Adam as the optimizer.")
+    result = _claim(
+        validator,
+        source,
+        "Dropout is used and the optimizer is Adam.",
+        "We use dropout and Adam as the optimizer",
+    )
+    assert result.verification_status == "verified"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The encoder uses dropout and the model is not deep.",
+        "The model is not deep and the encoder uses dropout.",
+    ],
+)
+def test_and_compound_contradiction_is_not_masked_by_another_clause(validator, claim):
+    # The quote contains a negation (decoder) and all claim words, so a global
+    # negation check would accept the contradicted "not deep" claim.
+    quote = (
+        "We do not use dropout in the decoder; "
+        "the encoder uses dropout and the model is deep"
+    )
+    source = make_chunk(text=f"{quote}.")
+    result = _claim(validator, source, claim, quote)
+    assert result.claims[0].verified is False
+    assert result.verification_status == "insufficient"

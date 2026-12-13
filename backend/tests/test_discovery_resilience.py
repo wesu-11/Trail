@@ -318,3 +318,24 @@ def test_app_shutdown_closes_the_discovery_client(settings, db):
         client = discovery._get_client()
         assert not client.is_closed
     assert client.is_closed
+
+
+def test_later_rate_limit_overrides_earlier_timeout(sleeps):
+    handler = _sequence(
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(429),
+        httpx.Response(429),
+    )
+    with pytest.raises(RateLimitError):
+        _provider(handler).search("x", 1, 0)
+
+
+def test_later_server_error_overrides_earlier_timeout(sleeps):
+    handler = _sequence(
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(503),
+        httpx.Response(503),
+    )
+    with pytest.raises(UpstreamError) as excinfo:
+        _provider(handler).search("x", 1, 0)
+    assert excinfo.value.status_code == 502

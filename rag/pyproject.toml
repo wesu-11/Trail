@@ -13,7 +13,8 @@ dependencies = [
     "pdfplumber==0.11.11",
     "pypdf==7.3.1",
     "sentence-transformers==6.3.0",
-    "torch",
+    "sqlalchemy==2.1.10",
+    "torch==2.15.0",
 ]
 
 # CPU-only PyTorch wheels live on PyTorch's own index. Marking the index
@@ -25,7 +26,10 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+# macOS torch wheels (CPU-only by default, no CUDA) live on PyPI; Linux and
+# Windows CPU wheels come from PyTorch's CPU index so CUDA packages are never
+# pulled in.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
 
 [tool.pytest.ini_options]
 # The shared contracts live in the backend package (``backend/app``), so the
@@ -36,7 +40,7 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 88
-target-version = "py314"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

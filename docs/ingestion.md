@@ -113,8 +113,11 @@ Declared in `rag/pyproject.toml` (locked in `rag/uv.lock`) and mirrored in
 - `pypdf` - fallback parser (permissive license).
 - `httpx` - arXiv metadata, PDF downloads and the Gemini REST call with explicit
   timeouts/retries.
-- `numpy`, `sentence-transformers`, `torch` (CPU-only index) - the embedding stack.
-- `pytest`, `ruff` - tests and linting.
+- `numpy`, `sentence-transformers`, `torch` (pinned to `2.15.0`, CPU-only index) -
+  the embedding stack.
+- `SQLAlchemy` - retrieval and the shared ORM models.
+- `pytest`, `ruff` - tests and linting; `psycopg`/`pgvector` for the PostgreSQL
+  retrieval integration tests.
 
 The backend loads this package in-process, so `backend/requirements.txt` lists the
 same runtime dependencies.

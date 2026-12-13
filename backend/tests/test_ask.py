@@ -127,3 +127,20 @@ def test_get_missing_answer_returns_404(client):
     response = client.get(f"/api/v1/answers/{uuid.uuid4()}")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "answer_not_found"
+
+
+def test_ask_incompatible_embeddings_returns_422(client, ready_paper, bundle):
+    from app.interfaces import RetrievalError
+
+    bundle.retriever.error = RetrievalError(
+        "The stored index was built with a different embedding configuration.",
+        code="index_incompatible",
+        details={"incompatible_chunks": 2},
+    )
+    response = client.post(
+        "/api/v1/ask",
+        json={"paper_id": ready_paper["paper_id"], "question": "What dropout?"},
+    )
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "index_incompatible"

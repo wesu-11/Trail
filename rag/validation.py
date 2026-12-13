@@ -49,9 +49,29 @@ MIN_QUOTE_CHARS = 10
 MAX_QUOTE_CHARS = 1000
 
 _URL_RE = re.compile(r"https?://", re.IGNORECASE)
-# Numbers (with exponents and an optional percent suffix) or word tokens
-# (hyphenated compounds stay together).  Applied to canonical text.
-_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?(?:e[+-]?\d+)?%?|[a-z]+(?:-[a-z]+)*")
+# Numbers (with exponents and an optional percent suffix) or word tokens in any
+# script (letters only, so CJK text is kept too; hyphenated compounds stay
+# together).  Applied to canonical (lower-cased) text.
+_TOKEN_RE = re.compile(
+    r"\d+(?:\.\d+)?(?:e[+-]?\d+)?%?|[^\W\d_]+(?:-[^\W\d_]+)*",
+    re.UNICODE,
+)
+# CJK scripts have no word delimiters; their runs are split into single
+# characters, which is the only segmentation available without a new dependency.
+_CJK_RE = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    r"\uac00-\ud7af\u3005\u3007]"
+)
+# Negated contractions are expanded before tokenizing ("doesn't" -> "does not").
+_CONTRACTION_RE = re.compile(r"\b(\w+)n['\u2019]t\b")
+_CONTRACTION_BASES = {"ca": "can", "wo": "will", "sha": "shall", "ai": "is"}
+# Clause boundaries: sentence punctuation (never inside a number),
+# contrastive conjunctions and "and".  Negation is evaluated per proposition
+# because a negation in one clause says nothing about another.
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[;:!?]|\.(?=\s|$)|,(?!\d)|"
+    r"\b(?:and|but|however|whereas|although|though|yet|instead)\b"
+)
 # Function words carry little evidential weight; they are ignored when checking
 # whether a claim's content is actually present in its quote.
 _STOPWORDS = frozenset(
@@ -61,11 +81,40 @@ _STOPWORDS = frozenset(
     has have had can could may might will would should does do did into over
     under between about per via such more most less least very only all any each
     both other same so up out about""".split()
+) | frozenset(
+    # Common CJK grammatical particles.  Kept deliberately small: every extra
+    # stopword weakens the check.
+    "的 了 是 在 和 与 也 都 这 那 个 为 对 从 到 会 可 以 被 将 把 而 或 及 等 "
+    "其 于 之 者 所 该 此 并 且 但".split()
 )
-# Negation flips meaning, so it must be present in the quote when it is present
-# in the claim (and vice versa).
+# Negation flips meaning, so it must agree within the matching clause.  Covers
+# English (including "no longer"), Chinese and Russian markers.
 _NEGATIONS = frozenset(
-    {"not", "no", "never", "without", "none", "cannot", "neither", "nor"}
+    {
+        "not",
+        "no",
+        "never",
+        "without",
+        "none",
+        "cannot",
+        "neither",
+        "nor",
+        "不",
+        "没",
+        "沒有",
+        "没有",
+        "无",
+        "無",
+        "非",
+        "未",
+        "别",
+        "別",
+        "не",
+        "нет",
+        "никогда",
+        "без",
+        "ни",
+    }
 )
 _MIN_STEM_CHARS = 4
 _MIN_STEM_RATIO = 0.6
@@ -137,12 +186,68 @@ def find_source_span(haystack: str, needle: str) -> tuple[int, int] | None:
     return start, end
 
 
+def _expand_negations(text: str) -> str:
+    """Rewrite negated contractions and multi-word negations into ``not``."""
+
+    def replace(match: re.Match[str]) -> str:
+        base = _CONTRACTION_BASES.get(match.group(1), match.group(1))
+        return f"{base} not"
+
+    text = _CONTRACTION_RE.sub(replace, text)
+    return text.replace("no longer", "not")
+
+
+def _tokenize(canonical: str) -> list[str]:
+    tokens: list[str] = []
+    for match in _TOKEN_RE.finditer(canonical):
+        token = match.group(0)
+        if not _CJK_RE.search(token):
+            tokens.append(token)
+            continue
+        pending = ""
+        for character in token:
+            if _CJK_RE.match(character):
+                if pending:
+                    tokens.append(pending.strip("-"))
+                    pending = ""
+                tokens.append(character)
+            else:
+                pending += character
+        if pending.strip("-"):
+            tokens.append(pending.strip("-"))
+    return tokens
+
+
 def _tokens(text: str) -> list[str]:
-    return _TOKEN_RE.findall(canonical_text(text))
+    return _tokenize(_expand_negations(canonical_text(text)))
+
+
+def _clauses(text: str) -> list[list[str]]:
+    canonical = _expand_negations(canonical_text(text))
+    return [
+        tokens
+        for part in _CLAUSE_SPLIT_RE.split(canonical)
+        if (tokens := _tokenize(part))
+    ]
 
 
 def _is_number(token: str) -> bool:
     return token[0].isdigit()
+
+
+def _is_negation(tokens: list[str]) -> bool:
+    return any(token in _NEGATIONS for token in tokens)
+
+
+def _content_tokens(tokens: list[str]) -> set[str]:
+    return {
+        token
+        for token in tokens
+        if token not in _STOPWORDS
+        and token not in _NEGATIONS
+        and not _is_number(token)
+        and (len(token) > 1 or bool(_CJK_RE.match(token)))
+    }
 
 
 def _common_prefix(left: str, right: str) -> int:
@@ -154,17 +259,64 @@ def _common_prefix(left: str, right: str) -> int:
     return length
 
 
+def _is_non_latin(token: str) -> bool:
+    return any(not character.isascii() and character.isalpha() for character in token)
+
+
+def _ordered_sequence(tokens: list[str]) -> list[str]:
+    """Content tokens from non-Latin scripts, in their original order."""
+
+    return [
+        token
+        for token in tokens
+        if token not in _STOPWORDS
+        and token not in _NEGATIONS
+        and not _is_number(token)
+        and _is_non_latin(token)
+    ]
+
+
+def _token_matches(claim_token: str, quote_token: str) -> bool:
+    if claim_token == quote_token:
+        return True
+    if _CJK_RE.match(claim_token) or _CJK_RE.match(quote_token):
+        return False
+    shared = _common_prefix(claim_token, quote_token)
+    return (
+        shared >= _MIN_STEM_CHARS
+        and shared / min(len(claim_token), len(quote_token)) >= _MIN_STEM_RATIO
+    )
+
+
+def _appears_in_order(needle: list[str], haystack: list[str]) -> bool:
+    """Whether ``needle`` is a subsequence of ``haystack`` under token matching."""
+
+    position = 0
+    for token in needle:
+        while position < len(haystack) and not _token_matches(
+            token, haystack[position]
+        ):
+            position += 1
+        if position >= len(haystack):
+            return False
+        position += 1
+    return True
+
+
 def _stems_match(claim_token: str, quote_tokens: set[str]) -> bool:
     """Conservative morphology check for one claim word.
 
     Exact matches always count.  Otherwise the two words must share a long
     enough prefix (at least four characters and 60% of the shorter word), which
     covers simple inflection (``layer``/``layers``, ``train``/``training``)
-    without matching unrelated words.
+    without matching unrelated words.  Single CJK characters only match
+    exactly: prefix heuristics are meaningless without segmentation.
     """
 
     if claim_token in quote_tokens:
         return True
+    if _CJK_RE.match(claim_token):
+        return False
     for candidate in quote_tokens:
         shared = _common_prefix(claim_token, candidate)
         if (
@@ -175,14 +327,58 @@ def _stems_match(claim_token: str, quote_tokens: set[str]) -> bool:
     return False
 
 
+def _negation_conflicts(claim: str, quote: str) -> bool:
+    """Whether negation cannot be reconciled between claim and quote.
+
+    Both texts are split into propositions (punctuation, contrastive
+    conjunctions and "and") and each claim proposition is paired with the quote
+    proposition sharing the most content.  A negated proposition is only
+    accepted when the paired quote proposition is negated too and contains all
+    of its content; otherwise its scope cannot be established and the claim
+    fails closed.  A negation in an unrelated clause therefore neither excuses
+    nor contradicts it.
+    """
+
+    quote_clauses = _clauses(quote)
+    for claim_clause in _clauses(claim):
+        content = _content_tokens(claim_clause)
+        if not content:
+            continue
+        negated = _is_negation(claim_clause)
+        if not quote_clauses:
+            if negated:
+                return True
+            continue
+        best = max(
+            quote_clauses,
+            key=lambda clause: len(content & set(clause)),
+        )
+        overlap = content & set(best)
+        if not overlap:
+            if negated:
+                # Nothing in the quote addresses this negative proposition.
+                return True
+            continue
+        if negated != _is_negation(best):
+            return True
+        if negated:
+            best_tokens = set(best)
+            if not all(_stems_match(token, best_tokens) for token in content):
+                # Part of the negated proposition has no counterpart: the
+                # negation may cover different content than the claim assumes.
+                return True
+    return False
+
+
 def claim_supported_by_quote(claim: str, quote: str) -> str | None:
     """Return ``None`` when the quote plausibly supports the claim, else a reason.
 
     This is intentionally conservative: it cannot prove entailment, but it
     rejects the common failure where a model attaches a genuine quote to an
     unrelated (or contradicting) claim.  Every number in the claim must occur in
-    the quote, negation must agree, and enough distinct content words must be
-    covered.
+    the quote, negation must agree per clause, and enough distinct content
+    words must be covered.  CJK claims fail closed: without a segmenter every
+    CJK character must appear verbatim in the quote.
     """
 
     claim_tokens = _tokens(claim)
@@ -193,16 +389,19 @@ def claim_supported_by_quote(claim: str, quote: str) -> str | None:
         if _is_number(token) and token not in quote_set:
             return "claim_number_not_in_quote"
 
-    claim_negated = bool(_NEGATIONS.intersection(claim_tokens))
-    quote_negated = bool(_NEGATIONS.intersection(quote_set))
-    if claim_negated != quote_negated:
+    if _negation_conflicts(claim, quote):
         return "claim_negation_mismatch"
 
-    content = {
-        token
-        for token in claim_tokens
-        if token not in _STOPWORDS and not _is_number(token) and len(token) > 1
-    }
+    # Non-Latin scripts keep their order: without segmentation, character
+    # presence alone would equate "猫咬狗" with "狗咬猫".  The claim's
+    # non-Latin content must appear as an ordered subsequence of the quote's.
+    claim_sequence = _ordered_sequence(claim_tokens)
+    if claim_sequence and not _appears_in_order(
+        claim_sequence, _ordered_sequence(quote_tokens)
+    ):
+        return "claim_not_supported_by_quote"
+
+    content = _content_tokens(claim_tokens)
     if not content:
         return None
     covered = sum(1 for token in content if _stems_match(token, quote_set))

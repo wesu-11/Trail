@@ -275,9 +275,7 @@ class ArxivDiscoveryProvider:
             else:
                 if response.status_code == 200:
                     return response.content
-                retry_after = _retry_after_seconds(
-                    response.headers.get("Retry-After")
-                )
+                retry_after = _retry_after_seconds(response.headers.get("Retry-After"))
                 if response.status_code in _RETRYABLE_STATUSES:
                     last_status = response.status_code
                     last_timeout = None

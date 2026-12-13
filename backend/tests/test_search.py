@@ -77,3 +77,19 @@ def test_search_retriever_failure_returns_502(client, ready_paper, bundle):
     )
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "retrieval_failed"
+
+
+def test_search_incompatible_embeddings_returns_422(client, ready_paper, bundle):
+    bundle.retriever.error = RetrievalError(
+        "The stored index was built with a different embedding configuration.",
+        code="index_incompatible",
+        details={"incompatible_chunks": 2},
+    )
+    response = client.post(
+        "/api/v1/search",
+        json={"paper_id": ready_paper["paper_id"], "query": "dropout", "limit": 5},
+    )
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "index_incompatible"
+    assert error["details"]["incompatible_chunks"] == 2

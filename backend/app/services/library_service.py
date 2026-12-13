@@ -287,8 +287,14 @@ class LibraryService:
                 raise PaperNotFoundError(details={"external_id": normalized_id})
 
         if paper is not None:
+            # ``populate_existing`` overwrites the identity-mapped instance with
+            # the locked row's current values.  Without it the re-check below
+            # would see the stale snapshot taken before the lock was acquired.
             paper = self.session.scalar(
-                select(Paper).where(Paper.id == paper.id).with_for_update()
+                select(Paper)
+                .where(Paper.id == paper.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
             # The row may have changed while discovery was running.
             reused = self._reuse_or_reject(paper)

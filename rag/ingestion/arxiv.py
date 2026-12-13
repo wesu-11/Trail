@@ -161,6 +161,9 @@ class ArxivClient:
                         retry_after = _retry_after_seconds(
                             response.headers.get("Retry-After")
                         )
+                        # The latest outcome wins: an earlier timeout must not
+                        # mask a later rate limit or server error.
+                        last_timeout = None
                         last_error = IngestionError(
                             "The arXiv API is rate limited or unavailable.",
                             code=(
@@ -171,6 +174,7 @@ class ArxivClient:
                             retryable=True,
                         )
                     elif response.status_code >= 500:
+                        last_timeout = None
                         last_error = IngestionError(
                             "The arXiv API is unavailable.",
                             code="arxiv_unavailable",

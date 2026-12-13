@@ -25,6 +25,7 @@ Design notes
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from app.interfaces import IngestionError, RetrievalError
@@ -40,6 +41,14 @@ MINILM_DIMENSION = 384
 MINILM_MAX_TOKENS = 256
 DEFAULT_REVISION = MINILM_MODEL_REVISION
 UNKNOWN_REVISION = "unknown"
+
+# Only an immutable commit revision may be loaded.  Branch names (and tags,
+# which can be moved) would silently change the vector space under a fixed
+# index version, so anything that is not a full git commit SHA is rejected.
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+MUTABLE_REVISIONS = frozenset(
+    {"main", "master", "head", "latest", "dev", "develop", "default", "trunk"}
+)
 
 _NORM_TOLERANCE = 1e-3
 
@@ -91,11 +100,12 @@ class MiniLMEmbedder:
     def _load_model(self) -> Any:
         from sentence_transformers import SentenceTransformer
 
-        if not self.revision or self.revision == UNKNOWN_REVISION:
+        problem = revision_problem(self.revision)
+        if problem is not None:
             raise IngestionError(
-                "The embedding model revision is not pinned; refusing to load "
-                "an unpinned model.",
-                code="embedding_revision_unset",
+                "The embedding model revision is not immutable; refusing to "
+                "load a mutable or unpinned model.",
+                code=problem,
                 retryable=False,
                 details={"model": self.model_name, "revision": self.revision},
             )
@@ -228,12 +238,27 @@ def _ensure_normalized(vector: list[float]) -> list[float]:
     return [value / norm for value in vector]
 
 
+def revision_problem(revision: str) -> str | None:
+    """Return an error code when ``revision`` is not an immutable commit SHA."""
+
+    value = (revision or "").strip().lower()
+    if not value or value == UNKNOWN_REVISION:
+        return "embedding_revision_unset"
+    if value in MUTABLE_REVISIONS:
+        return "embedding_revision_mutable"
+    if not _COMMIT_SHA_RE.match(value):
+        return "embedding_revision_not_immutable"
+    return None
+
+
 __all__ = [
     "DEFAULT_REVISION",
     "MINILM_DIMENSION",
     "MINILM_MAX_TOKENS",
     "MINILM_MODEL_NAME",
     "MINILM_MODEL_REVISION",
+    "MUTABLE_REVISIONS",
     "UNKNOWN_REVISION",
     "MiniLMEmbedder",
+    "revision_problem",
 ]
