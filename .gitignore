@@ -16,3 +16,6 @@ build/
 .ruff_cache/
 
 .DS_Store
+
+# Local downloaded papers and runtime data
+data/
