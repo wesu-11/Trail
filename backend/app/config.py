@@ -60,7 +60,9 @@ class Settings(BaseSettings):
 
     arxiv_base_url: str = "https://export.arxiv.org/api/query"
     arxiv_timeout_seconds: float = 15.0
+    arxiv_connect_timeout_seconds: float = 5.0
     arxiv_max_retries: int = 2
+    arxiv_user_agent: str = "Trail/0.1 (academic research assistant)"
 
     ingestion_deadline_seconds: float = 120.0
     ingestion_cancel_grace_seconds: float = 0.25

@@ -142,7 +142,9 @@ def build_app_services(settings: Settings) -> AppServices:
     discovery = ArxivDiscoveryProvider(
         settings.arxiv_base_url,
         timeout_seconds=settings.arxiv_timeout_seconds,
+        connect_timeout_seconds=settings.arxiv_connect_timeout_seconds,
         max_retries=settings.arxiv_max_retries,
+        user_agent=settings.arxiv_user_agent,
     )
     return AppServices(discovery=discovery, rag=load_rag_services(settings))
 
