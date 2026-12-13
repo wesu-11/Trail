@@ -273,3 +273,45 @@ def test_build_generator_selects_provider(monkeypatch):
     gemini_settings = Settings(llm_provider="gemini", rag_services_factory="")
     generator = build_generator(gemini_settings)
     assert generator.provider_name == "unavailable"
+
+
+ATTENTION_CONCATENATED = (
+    "Multi-headattentionallowsthemodeltojointlyattendtoinformationfrom"
+    "differentrepresentationsubspacesatdifferentpositions."
+)
+
+
+def test_ask_route_verifies_spaced_quote_from_concatenated_extraction(app_env):
+    paper_id, chunk_data = _seed_paper(
+        app_env["factory"], app_env["settings"], texts=[ATTENTION_CONCATENATED]
+    )
+    chunk_id, source_text, section = chunk_data[0]
+    app_env["generator"].output = {
+        "answer": "The model uses multi-head attention.",
+        "claims": [
+            {
+                "text": "The model uses multi-head attention.",
+                "chunk_id": str(chunk_id),
+                "quote": (
+                    "Multi-head attention allows the model to jointly attend "
+                    "to information"
+                ),
+            }
+        ],
+        "insufficient_evidence": False,
+        "reason": None,
+    }
+
+    response = _ask(app_env["client"], paper_id)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["verification_status"] == "verified"
+    assert body["insufficient_evidence"] is False
+    assert len(body["citations"]) == 1
+    citation = body["citations"][0]
+    # The citation is an exact source span with page/section metadata intact.
+    assert citation["quote"] in source_text
+    assert " " not in citation["quote"]
+    assert citation["section_path"] == section
+    assert citation["page_start"] == 1
+    assert citation["chunk_id"] == str(chunk_id)

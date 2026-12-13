@@ -7,9 +7,12 @@ were actually retrieved:
    violation raises ``GenerationError`` -- it is a provider failure, not an
    evidence abstention.
 2. The cited chunk ID must be one of the retrieved chunks.
-3. The quote must be a normalized substring of that chunk's stored text.  The
-   *returned* quote is the exact source substring, never the model's wording,
-   so it is always verifiable against the stored evidence.
+3. The quote must be a normalized substring of that chunk's stored text.  When
+   the extracted text is missing a space that the model's quote has (a common
+   PDF extraction artifact), a whitespace-tolerant match is accepted: the same
+   tokens in the same order, with only whitespace differing.  The *returned*
+   quote is the exact source substring, never the model's wording, so it is
+   always verifiable against the stored evidence.
 4. The claim must be supported by the quote it cites, conservatively: every
    number, identifier-like token and content word in the claim has to appear
    in the quote (with a small allowance for morphology and synonyms).  A real
@@ -166,24 +169,112 @@ def canonical_text(text: str) -> str:
     return _canonical_with_map(text)[0]
 
 
-def find_source_span(haystack: str, needle: str) -> tuple[int, int] | None:
-    """Return the exact ``(start, end)`` span in ``haystack`` matching ``needle``.
+EXACT_QUOTE_METHOD = "normalized_quote_match"
+TOLERANT_QUOTE_METHOD = "whitespace_tolerant_quote_match"
+_PUNCTUATION = frozenset(",.!?;:%)]}")
 
-    Matching is done on canonical text (whitespace collapsed, hyphen variants
-    mapped, lower-cased).  The returned span indexes the *original* haystack so
-    the caller stores real source text.
-    """
 
-    canonical_haystack, positions = _canonical_with_map(haystack)
-    canonical_needle = canonical_text(needle)
-    if not canonical_needle:
-        return None
+def _find_exact(
+    canonical_haystack: str,
+    positions: list[int],
+    canonical_needle: str,
+) -> tuple[int, int] | None:
     offset = canonical_haystack.find(canonical_needle)
     if offset < 0:
         return None
     start = positions[offset]
     end = positions[offset + len(canonical_needle) - 1] + 1
     return start, end
+
+
+def _normalize_punctuation_spacing(text: str) -> tuple[str, list[int]]:
+    """Drop whitespace before punctuation, keeping a map to input indices."""
+
+    chars: list[str] = []
+    index_map: list[int] = []
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if character.isspace():
+            end = index
+            while end < len(text) and text[end].isspace():
+                end += 1
+            if end < len(text) and text[end] in _PUNCTUATION:
+                index = end
+                continue
+        chars.append(character)
+        index_map.append(index)
+        index += 1
+    return "".join(chars), index_map
+
+
+def _find_whitespace_tolerant(
+    canonical_haystack: str,
+    positions: list[int],
+    canonical_needle: str,
+) -> tuple[int, int] | None:
+    """Match a quote whose words may be concatenated in the stored text.
+
+    PDF extraction sometimes drops the space between words
+    ("Inthisworkwepropose"), while the model quotes the properly spaced text.
+    This fallback requires the same tokens in the same order with only
+    whitespace differing; word content and punctuation must match exactly, so
+    a fabricated quote is still rejected.
+    """
+
+    haystack, haystack_map = _normalize_punctuation_spacing(canonical_haystack)
+    needle, _ = _normalize_punctuation_spacing(canonical_needle)
+    parts = needle.split()
+    if not parts:
+        return None
+    # No word-boundary anchors: like the exact match, a quote may begin or end
+    # inside a token ("an encoder..." in "...includeanencoder..."), which is
+    # exactly the concatenation this fallback exists for.
+    pattern = re.compile(r"\s*".join(re.escape(part) for part in parts))
+    match = pattern.search(haystack)
+    if match is None:
+        return None
+    start = positions[haystack_map[match.start()]]
+    end = positions[haystack_map[match.end() - 1]] + 1
+    return start, end
+
+
+def locate_quote(haystack: str, needle: str) -> tuple[int, int, str] | None:
+    """Return ``(start, end, method)`` for the best match of ``needle``.
+
+    An exact normalized match is always preferred; the whitespace-tolerant
+    fallback is only used when no exact match exists.  The span indexes the
+    *original* haystack so callers store real source text.
+    """
+
+    canonical_haystack, positions = _canonical_with_map(haystack)
+    canonical_needle = canonical_text(needle)
+    if not canonical_needle:
+        return None
+    exact = _find_exact(canonical_haystack, positions, canonical_needle)
+    if exact is not None:
+        return exact[0], exact[1], EXACT_QUOTE_METHOD
+    tolerant = _find_whitespace_tolerant(
+        canonical_haystack, positions, canonical_needle
+    )
+    if tolerant is not None:
+        return tolerant[0], tolerant[1], TOLERANT_QUOTE_METHOD
+    return None
+
+
+def find_source_span(haystack: str, needle: str) -> tuple[int, int] | None:
+    """Return the exact ``(start, end)`` span in ``haystack`` matching ``needle``.
+
+    Matching is done on canonical text (whitespace collapsed, hyphen variants
+    mapped, lower-cased), with the whitespace-tolerant fallback of
+    ``locate_quote``.  The returned span indexes the *original* haystack so the
+    caller stores real source text.
+    """
+
+    located = locate_quote(haystack, needle)
+    if located is None:
+        return None
+    return located[0], located[1]
 
 
 def _expand_negations(text: str) -> str:
@@ -463,9 +554,10 @@ class TrailCitationValidator:
                 )
                 continue
 
-            span = find_source_span(chunk.text, quote)
-            assert span is not None  # _claim_problem already checked
-            source_quote = chunk.text[span[0] : span[1]]
+            located = locate_quote(chunk.text, quote)
+            assert located is not None  # _claim_problem already checked
+            span_start, span_end, method = located
+            source_quote = chunk.text[span_start:span_end]
             claims.append(ClaimResult(text=text, chunk_id=chunk_id, verified=True))
             verified_texts.append(text)
             citations.append(
@@ -474,7 +566,7 @@ class TrailCitationValidator:
                     claim_index=claim_index,
                     quote=source_quote,
                     support_status="verified",
-                    verification_method="normalized_quote_match",
+                    verification_method=method,
                 )
             )
 
@@ -536,11 +628,14 @@ def _parse_chunk_id(value: Any) -> uuid.UUID | None:
 
 
 __all__ = [
+    "EXACT_QUOTE_METHOD",
     "INSUFFICIENT_MESSAGE",
     "MAX_QUOTE_CHARS",
     "MIN_QUOTE_CHARS",
+    "TOLERANT_QUOTE_METHOD",
     "TrailCitationValidator",
     "canonical_text",
     "claim_supported_by_quote",
     "find_source_span",
+    "locate_quote",
 ]

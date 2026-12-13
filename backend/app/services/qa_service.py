@@ -231,7 +231,12 @@ class QAService:
             validation.insufficient_evidence
             or validation.verification_status == "insufficient"
         ):
-            if validation.claims or validation.citations:
+            # Rejected claims are recorded for diagnostics; only a *verified*
+            # claim (or citation) contradicts an insufficient status.
+            if (
+                any(claim.verified for claim in validation.claims)
+                or validation.citations
+            ):
                 warnings.append("inconsistent_insufficient_evidence")
             return ValidationResult(
                 answer_text=INSUFFICIENT_MESSAGE,

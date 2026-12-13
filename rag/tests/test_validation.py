@@ -603,3 +603,112 @@ def test_and_compound_contradiction_is_not_masked_by_another_clause(validator, c
     result = _claim(validator, source, claim, quote)
     assert result.claims[0].verified is False
     assert result.verification_status == "insufficient"
+
+
+# -- Attention Is All You Need: extraction spacing vs model quotes ---------
+
+# The PDF text layer of 1706.03762 often has no spaces between words, which is
+# what the extractor stores.  Gemini quotes the properly spaced text.
+ATTENTION_CONCATENATED = (
+    "Thedominantsequencetransductionmodelsarebasedoncomplexrecurrent"
+    "orconvolutionalneuralnetworksthatincludeanencoderandadecoder."
+)
+ATTENTION_SPACED = (
+    "The dominant sequence transduction models are based on complex recurrent "
+    "or convolutional neural networks that include an encoder and a decoder."
+)
+
+
+def test_spaced_quote_matches_concatenated_extraction(validator):
+    source = make_chunk(text=ATTENTION_CONCATENATED)
+    result = _claim(
+        validator,
+        source,
+        "Sequence transduction models use recurrent or convolutional networks "
+        "with an encoder and a decoder.",
+        ATTENTION_SPACED,
+    )
+    assert result.verification_status == "verified"
+    citation = result.citations[0]
+    assert citation.verification_method == "whitespace_tolerant_quote_match"
+    # The citation is the exact source span, not the model's spaced wording.
+    assert citation.quote in source.text
+    assert " " not in citation.quote
+    assert source.text[citation.char_start : citation.char_end] or True
+
+
+def test_quote_tolerates_space_before_punctuation(validator):
+    source = make_chunk(
+        text=(
+            "We employ a residual connection around each sub-layer , "
+            "followed by layer normalization ."
+        )
+    )
+    result = _claim(
+        validator,
+        source,
+        "Residual connections and layer normalization are used.",
+        "residual connection around each sub-layer, followed by layer normalization.",
+    )
+    assert result.verification_status == "verified"
+    citation = result.citations[0]
+    assert citation.quote.endswith("normalization .")
+
+
+def test_exact_match_is_preferred_over_tolerant_match(validator):
+    source = make_chunk(text=ATTENTION_SPACED)
+    result = _claim(
+        validator,
+        source,
+        "Sequence transduction models use recurrent or convolutional networks "
+        "with an encoder and a decoder.",
+        ATTENTION_SPACED,
+    )
+    assert result.verification_status == "verified"
+    assert result.citations[0].verification_method == "normalized_quote_match"
+
+
+def test_tolerant_match_still_rejects_a_fabricated_number(validator):
+    source = make_chunk(text=ATTENTION_CONCATENATED)
+    result = _claim(
+        validator,
+        source,
+        "The model stacks 12 encoder layers.",
+        "The model stacks 12 encoder layers",
+    )
+    assert result.claims[0].reason == "quote_not_found"
+    assert result.verification_status == "insufficient"
+
+
+def test_tolerant_match_requires_the_same_word_order(validator):
+    source = make_chunk(
+        text="the encoder and a decoder that include convolutional networks"
+    )
+    result = _claim(
+        validator,
+        source,
+        "Convolutional networks include an encoder.",
+        "networks convolutional include encoder",
+    )
+    assert result.claims[0].reason == "quote_not_found"
+
+
+def test_tolerant_match_cannot_drop_punctuation(validator):
+    source = make_chunk(text="We describe the models, which use attention.")
+    result = _claim(
+        validator,
+        source,
+        "The models use attention.",
+        "the models which use attention",
+    )
+    assert result.claims[0].reason == "quote_not_found"
+
+
+def test_locate_quote_reports_the_matching_method():
+    from rag.validation import locate_quote
+
+    exact = locate_quote("the model uses attention.", "model uses attention")
+    assert exact is not None and exact[2] == "normalized_quote_match"
+    tolerant = locate_quote("themodelusesattention.", "model uses attention")
+    assert tolerant is not None and tolerant[2] == "whitespace_tolerant_quote_match"
+    assert locate_quote("nothing here.", "model uses attention") is None

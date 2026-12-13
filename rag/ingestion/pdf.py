@@ -23,6 +23,11 @@ _COLUMN_GAP_RATIO = 0.03
 _MIN_COLUMN_LINES = 4
 _LINE_TOP_TOLERANCE = 2.5
 _WORD_GAP = 20.0
+# pdfplumber breaks "words" on horizontal character gaps.  Its 3pt default
+# merges words in tightly kerned PDFs (e.g. Attention Is All You Need emits
+# ~2.5pt inter-word gaps), producing text like "Inthisworkwepropose".  2pt
+# keeps real intra-word kerning (0-1pt) together while recovering spaces.
+_X_TOLERANCE = 2.0
 
 
 def _group_words(words: list[dict], page_number: int) -> list[Line]:
@@ -131,6 +136,7 @@ def _extract_with_pdfplumber(path: str, max_pages: int | None) -> RawExtraction:
                 break
             try:
                 words = page.extract_words(
+                    x_tolerance=_X_TOLERANCE,
                     use_text_flow=False,
                     keep_blank_chars=False,
                     extra_attrs=["size", "fontname"],
@@ -153,7 +159,11 @@ def _extract_with_pdfplumber(path: str, max_pages: int | None) -> RawExtraction:
     return RawExtraction(
         pages=pages,
         parser_name="pdfplumber",
-        parser_version=getattr(pdfplumber, "__version__", "unknown"),
+        # The tolerance is part of the extraction behavior: documents parsed
+        # with different settings must not be reused from the database.
+        parser_version=(
+            f"{getattr(pdfplumber, '__version__', 'unknown')}+xt{_X_TOLERANCE:g}"
+        ),
         warnings=warnings,
     )
 
