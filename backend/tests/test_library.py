@@ -532,3 +532,162 @@ def test_reprocessing_with_an_outdated_parser_version_replaces_the_document(
     stored_answer = client.get(f"/api/v1/answers/{answer_id}").json()
     assert stored_answer["verification_status"] == "failed"
     assert "answer_stale" in stored_answer["warnings"]
+
+
+# -- force reprocessing ----------------------------------------------------
+
+
+def test_force_false_keeps_the_reuse_behavior(client, ready_paper, bundle):
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": False},
+    )
+    assert response.status_code == 200
+    assert response.json()["reused"] is True
+    assert len(bundle.ingestion.calls) == 1
+
+
+def test_force_reprocesses_a_ready_paper_in_place(
+    client, ready_paper, bundle, db_session
+):
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["paper_id"] == ready_paper["paper_id"]
+    assert len(bundle.ingestion.calls) == 2
+
+    # Paper identity is preserved and no duplicate records are created.
+    assert db_session.query(Paper).count() == 1
+    assert db_session.query(Document).count() == 1
+
+
+def test_force_with_new_parser_version_replaces_document_and_stales_answers(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+    old_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+
+    bundle.ingestion.parser_version = "2.0"
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["paper_id"] == ready_paper["paper_id"]
+    assert body["document_id"] != ready_paper["document_id"]
+
+    db_session.expire_all()
+    new_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+    assert new_chunk_ids and new_chunk_ids.isdisjoint(old_chunk_ids)
+
+    stored = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored["verification_status"] == "failed"
+    assert stored["citations"] == []
+    assert "answer_stale" in stored["warnings"]
+
+
+def test_forced_failure_preserves_previous_document_chunks_and_answer(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+    old_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+
+    bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["paper_id"] == ready_paper["paper_id"]
+
+    db_session.expire_all()
+    document = db_session.scalar(
+        select(Document).where(Document.paper_id == uuid.UUID(ready_paper["paper_id"]))
+    )
+    assert document is not None
+    assert document.id == uuid.UUID(ready_paper["document_id"])
+    current_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+    assert current_chunk_ids == old_chunk_ids
+
+    stored = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored["verification_status"] == "verified"
+
+
+def test_force_rebuilds_a_ready_paper_with_a_stale_index_version(
+    client, ready_paper, bundle, db_session, settings
+):
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.index_version = "other-index"
+    db_session.commit()
+
+    refused = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert refused.status_code == 422
+
+    forced = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert forced.status_code == 200, forced.text
+    assert forced.json()["status"] == "ready"
+    db_session.expire_all()
+    assert (
+        db_session.get(Paper, uuid.UUID(ready_paper["paper_id"])).index_version
+        == settings.index_version
+    )
+
+
+def test_force_while_processing_returns_conflict(
+    client, ready_paper, bundle, db_session
+):
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.status = "processing"
+    paper.processing_started_at = datetime.now(UTC)
+    db_session.commit()
+
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "paper_processing"
+    assert len(bundle.ingestion.calls) == 1

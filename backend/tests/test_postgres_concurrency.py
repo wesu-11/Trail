@@ -18,11 +18,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import sessionmaker
 
-from app.db import Base, create_engine_and_session_factory
 from app.errors import PaperProcessingError
 from app.models import Paper
 from app.services.library_service import LibraryService
@@ -33,32 +29,6 @@ pytestmark = pytest.mark.skipif(
     not DATABASE_URL,
     reason="TRAIL_TEST_DATABASE_URL is not set; PostgreSQL concurrency test skipped",
 )
-
-
-@pytest.fixture(scope="module")
-def pg_engine():
-    engine, _ = create_engine_and_session_factory(DATABASE_URL)
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    except OperationalError as exc:  # pragma: no cover - environment dependent
-        engine.dispose()
-        pytest.skip(f"PostgreSQL is not reachable: {exc}")
-    except Exception as exc:  # noqa: BLE001 - missing extension/permission
-        engine.dispose()
-        pytest.skip(f"pgvector extension is unavailable: {exc}")
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    yield engine
-    Base.metadata.drop_all(engine)
-    engine.dispose()
-
-
-@pytest.fixture
-def pg_factory(pg_engine):
-    Base.metadata.drop_all(pg_engine)
-    Base.metadata.create_all(pg_engine)
-    return sessionmaker(bind=pg_engine, autoflush=False, expire_on_commit=False)
 
 
 def _failed_paper(session, settings) -> Paper:

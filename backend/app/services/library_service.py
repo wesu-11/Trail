@@ -255,7 +255,17 @@ class LibraryService:
         self.services = services
         self.settings = settings
 
-    def add_paper(self, external_id: str) -> AddPaperResponse:
+    def add_paper(self, external_id: str, *, force: bool = False) -> AddPaperResponse:
+        """Add and ingest a paper, or reuse an already indexed one.
+
+        ``force`` re-ingests a ready paper in place (same paper row, same
+        identity): the PDF is re-downloaded and re-extracted, chunks and
+        embeddings are regenerated, and the old document is replaced
+        transactionally.  Answers tied to the old index are invalidated only
+        when the replacement succeeds; a failed forced run leaves the previous
+        document and chunks untouched.
+        """
+
         cleaned = external_id.strip()
         if not cleaned:
             raise BadRequestError(
@@ -276,7 +286,7 @@ class LibraryService:
                 Paper.source == "arxiv", Paper.external_id == normalized_id
             )
         )
-        reused = self._reuse_or_reject(paper)
+        reused = self._reuse_or_reject(paper, force=force)
         if reused is not None:
             return reused
 
@@ -297,7 +307,7 @@ class LibraryService:
                 .execution_options(populate_existing=True)
             )
             # The row may have changed while discovery was running.
-            reused = self._reuse_or_reject(paper)
+            reused = self._reuse_or_reject(paper, force=force)
             if reused is not None:
                 return reused
             if discovered is not None:
@@ -317,7 +327,7 @@ class LibraryService:
                         Paper.external_id == normalized_id,
                     )
                 )
-                reused = self._reuse_or_reject(existing)
+                reused = self._reuse_or_reject(existing, force=force)
                 if reused is not None:
                     return reused
                 raise PaperProcessingError(
@@ -345,16 +355,20 @@ class LibraryService:
 
         return self._process_paper(paper)
 
-    def _reuse_or_reject(self, paper: Paper | None) -> AddPaperResponse | None:
+    def _reuse_or_reject(
+        self, paper: Paper | None, *, force: bool = False
+    ) -> AddPaperResponse | None:
         """Return a ready-paper response or raise for an in-flight paper.
 
         Shared by the pre-lock snapshot and the post-lock re-check so both
-        enforce the same rules.
+        enforce the same rules.  With ``force`` a ready paper is not reused
+        (and its index version mismatch is not an error: it is about to be
+        rebuilt), but an in-flight ingestion is still rejected.
         """
 
         if paper is None:
             return None
-        if paper.status == "ready":
+        if paper.status == "ready" and not force:
             if paper.index_version != self.settings.index_version:
                 raise IndexVersionMismatchError(
                     details={
