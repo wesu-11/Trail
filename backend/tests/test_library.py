@@ -353,3 +353,39 @@ def test_document_and_chunks_share_embedding_metadata(client, bundle, db_session
         assert chunk.embedding_normalized == document.embedding_normalized
         assert chunk.index_version == document.index_version
         assert chunk.chunking_version == document.chunking_version
+
+
+def test_discovery_runs_without_holding_a_row_lock(client, bundle):
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    statements = []
+
+    def record(state):
+        statements.append(state.statement)
+
+    def locked_so_far():
+        return [
+            statement
+            for statement in statements
+            if getattr(statement, "_for_update_arg", None) is not None
+        ]
+
+    locks_when_discovery_ran = []
+    original = bundle.discovery.get_paper
+
+    def get_paper(external_id):
+        locks_when_discovery_ran.append(locked_so_far())
+        return original(external_id)
+
+    bundle.discovery.get_paper = get_paper
+    event.listen(Session, "do_orm_execute", record)
+    try:
+        response = client.post(
+            "/api/v1/library/papers", json={"external_id": "2401.00001"}
+        )
+    finally:
+        event.remove(Session, "do_orm_execute", record)
+
+    assert response.status_code == 200, response.text
+    assert locks_when_discovery_ran == [[]]

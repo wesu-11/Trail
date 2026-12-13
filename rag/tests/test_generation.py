@@ -150,7 +150,9 @@ def test_gemini_parses_valid_structured_response():
     result = _gemini(handler).generate_structured("prompt", ANSWER_SCHEMA)
     assert result["claims"][0]["chunk_id"] == str(CHUNK_ID)
     assert len(requests) == 1
-    assert "key=test-key" in str(requests[0].url)
+    assert "key=" not in str(requests[0].url)
+    assert "test-key" not in str(requests[0].url)
+    assert requests[0].headers["x-goog-api-key"] == "test-key"
     assert requests[0].url.path.endswith("models/gemini-test:generateContent")
 
 

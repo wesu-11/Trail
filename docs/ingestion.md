@@ -41,14 +41,13 @@ normal `ModuleNotFoundError`. Tests assert that the contract types come from
 silently drift.
 
 Running the rag tests in an isolated worktree therefore requires the backend on the
-path:
+path; `rag/pyproject.toml` already configures `pythonpath = ["../backend"]`, so the
+tests run from `rag/` without extra environment variables:
 
 ```bash
 cd rag
-PYTHONPATH=../backend python -m pytest
+python -m pytest
 ```
-
-In the integrated monorepo (`backend/app` next to `rag/`) this is automatic.
 
 ## Pipeline
 
@@ -107,14 +106,18 @@ Chunk metadata records the embedding input policy, `paper_id`, `document_id` and
 
 ## Dependencies
 
-Added in `rag/requirements.txt` (all already named in the architecture decisions):
+Declared in `rag/pyproject.toml` (locked in `rag/uv.lock`) and mirrored in
+`rag/requirements.txt`:
 
 - `pdfplumber` - primary PDF parser (permissive license).
 - `pypdf` - fallback parser (permissive license).
-- `httpx` - arXiv metadata and PDF downloads with explicit timeouts/retries.
+- `httpx` - arXiv metadata, PDF downloads and the Gemini REST call with explicit
+  timeouts/retries.
+- `numpy`, `sentence-transformers`, `torch` (CPU-only index) - the embedding stack.
 - `pytest`, `ruff` - tests and linting.
 
-No embedding, database or web-framework dependency is added.
+The backend loads this package in-process, so `backend/requirements.txt` lists the
+same runtime dependencies.
 
 ## Tests
 
@@ -124,9 +127,18 @@ suite requires the backend contract on the path (see above).
 
 ```bash
 cd rag
-PYTHONPATH=../backend python -m pytest
+python -m pytest
 ruff check .
 ruff format --check .
+```
+
+`tests/test_pgvector_integration.py` runs the real pgvector retrieval paths against
+PostgreSQL. It is skipped unless `TRAIL_TEST_DATABASE_URL` points at a disposable
+database (the `vector` extension must be installed):
+
+```bash
+TRAIL_TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost/trail_test \
+    python -m pytest tests/test_pgvector_integration.py
 ```
 
 ## Known PDF extraction limitations

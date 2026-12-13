@@ -10,6 +10,7 @@ from app.errors import (
     IndexVersionMismatchError,
     PaperNotFoundError,
     PaperNotReadyError,
+    UnprocessableError,
     UpstreamError,
     UpstreamTimeoutError,
 )
@@ -61,6 +62,8 @@ class SearchService:
         return SearchResponse(query=query, results=results)
 
     def _upstream_error(self, exc: PipelineError) -> AppError:
+        if exc.code == "index_incompatible":
+            return UnprocessableError(exc.message, code=exc.code, details=exc.details)
         if "timeout" in exc.code.lower():
             return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
         return UpstreamError(exc.message, code=exc.code, details=exc.details)

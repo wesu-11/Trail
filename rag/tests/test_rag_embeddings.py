@@ -81,3 +81,19 @@ def test_embedder_is_picklable_and_drops_the_loaded_model(embedder):
     assert restored.index_version == embedder.index_version
     # Lazily reloads in the unpickled instance.
     assert len(restored.embed_query("reload works")) == 384
+
+
+def test_default_revision_is_pinned():
+    from rag.embeddings import MINILM_MODEL_REVISION
+
+    assert MiniLMEmbedder().revision == MINILM_MODEL_REVISION
+    assert len(MINILM_MODEL_REVISION) == 40
+
+
+def test_unpinned_revision_is_rejected_before_loading():
+    from app.interfaces import IngestionError
+
+    embedder = MiniLMEmbedder(revision="unknown")
+    with pytest.raises(IngestionError) as excinfo:
+        _ = embedder.model
+    assert excinfo.value.code == "embedding_revision_unset"

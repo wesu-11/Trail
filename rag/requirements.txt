@@ -1,10 +1,16 @@
-# Ingestion runtime dependencies.
+# RAG runtime dependencies (ingestion, embeddings, retrieval, generation).
 # pdfplumber is the primary PDF parser, pypdf the fallback (both permissive
-# licenses, chosen in the architecture decisions); httpx handles arXiv metadata
-# and PDF downloads with explicit timeouts and retries.
+# licenses, chosen in the architecture decisions); httpx handles arXiv metadata,
+# PDF downloads and the Gemini REST call with explicit timeouts and retries.
 pdfplumber==0.11.11
 pypdf==7.3.1
 httpx==0.29.0
+
+# Embedding stack. ``torch`` must come from the CPU-only PyTorch index:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+numpy>=2.0
+sentence-transformers==6.3.0
+torch
 
 # Development / test dependencies.
 pytest==9.2.0

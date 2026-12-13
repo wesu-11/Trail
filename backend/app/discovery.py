@@ -5,6 +5,7 @@ import random
 import re
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 
@@ -111,7 +112,14 @@ def _parse_entry(entry: ET.Element) -> DiscoveryPaper:
 
 
 def parse_feed(content: bytes) -> list[DiscoveryPaper]:
-    root = ET.fromstring(content)
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError as exc:
+        raise UpstreamError(
+            "The arXiv response was not a valid Atom feed.",
+            code="arxiv_invalid_response",
+            details={"cause": str(exc)},
+        ) from exc
     return [_parse_entry(entry) for entry in root.findall(f"{ATOM}entry")]
 
 
@@ -143,19 +151,29 @@ class ArxivDiscoveryProvider:
         *,
         timeout_seconds: float = 15.0,
         connect_timeout_seconds: float = 5.0,
+        total_timeout_seconds: float | None = None,
         max_retries: int = 2,
         client: httpx.Client | None = None,
         user_agent: str = DEFAULT_USER_AGENT,
         backoff_base_seconds: float = 1.0,
         backoff_max_seconds: float = 8.0,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.base_url = base_url
         self.timeout_seconds = timeout_seconds
         self.connect_timeout_seconds = connect_timeout_seconds
+        # Hard cap for one logical request, retries and backoff included.  The
+        # default leaves room for all attempts at the per-attempt timeout.
+        self.total_timeout_seconds = (
+            total_timeout_seconds
+            if total_timeout_seconds is not None
+            else timeout_seconds * (max_retries + 1) + backoff_max_seconds
+        )
         self.max_retries = max_retries
         self.user_agent = user_agent
         self.backoff_base_seconds = backoff_base_seconds
         self.backoff_max_seconds = backoff_max_seconds
+        self._sleep = sleep or time.sleep
         self._client = client
         self._owned_client: httpx.Client | None = None
 
@@ -200,21 +218,39 @@ class ArxivDiscoveryProvider:
         base = self.backoff_base_seconds * (2**attempt)
         return min(base, self.backoff_max_seconds) + random.uniform(0.0, 0.5)
 
+    def _remaining(self, deadline: float) -> float:
+        return deadline - time.monotonic()
+
+    def _attempt_timeout(self, deadline: float) -> httpx.Timeout:
+        remaining = max(0.001, self._remaining(deadline))
+        read = min(self.timeout_seconds, remaining)
+        return httpx.Timeout(
+            read,
+            connect=min(self.connect_timeout_seconds, read),
+            write=min(10.0, read),
+            pool=min(5.0, read),
+        )
+
     def _request(self, params: dict[str, str]) -> bytes:
         attempts = max(1, self.max_retries + 1)
         client = self._get_client()
+        deadline = time.monotonic() + self.total_timeout_seconds
         last_timeout: Exception | None = None
         last_error: Exception | None = None
         last_status: int | None = None
 
         for attempt in range(attempts):
             retry_after: float | None = None
+            remaining = self._remaining(deadline)
+            if remaining <= 0:
+                last_timeout = last_timeout or TimeoutError("total deadline exceeded")
+                break
             try:
                 response = client.get(
                     self.base_url,
                     params=params,
                     headers=self._headers(),
-                    timeout=self._timeout(),
+                    timeout=self._attempt_timeout(deadline),
                 )
             except httpx.TimeoutException as exc:
                 last_timeout = exc
@@ -264,12 +300,17 @@ class ArxivDiscoveryProvider:
                     )
 
             if attempt < attempts - 1:
+                remaining = self._remaining(deadline)
+                if remaining <= 0:
+                    break
                 delay = (
                     retry_after
                     if retry_after is not None
                     else self._backoff_seconds(attempt)
                 )
-                time.sleep(delay)
+                # Never sleep past the deadline; a hostile Retry-After cannot
+                # stall the request indefinitely.
+                self._sleep(min(delay, remaining))
 
         if last_status == 429:
             raise RateLimitError(
@@ -281,6 +322,7 @@ class ArxivDiscoveryProvider:
                 details={
                     "attempts": attempts,
                     "timeout_seconds": self.timeout_seconds,
+                    "total_timeout_seconds": self.total_timeout_seconds,
                     "cause": str(last_timeout),
                 },
             )

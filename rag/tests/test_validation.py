@@ -230,3 +230,121 @@ def test_schema_violation_raises_instead_of_abstaining(validator, chunk):
     )
     with pytest.raises(GenerationError):
         validator.validate(output, [chunk])
+
+
+# -- adversarial claim-to-evidence checks ---------------------------------
+
+
+def _claim(validator, chunk, text, quote):
+    return validator.validate(
+        _output(
+            [
+                {
+                    "text": text,
+                    "chunk_id": str(chunk.chunk_id),
+                    "quote": quote,
+                }
+            ]
+        ),
+        [chunk],
+    )
+
+
+def test_real_quote_attached_to_unrelated_claim_is_not_verified(validator, chunk):
+    # The quote exists verbatim in the chunk but says nothing about layers.
+    result = _claim(
+        validator,
+        chunk,
+        "The model uses twelve attention layers.",
+        "dropout rate of 0.5",
+    )
+    assert result.verification_status == "insufficient"
+    assert result.claims[0].verified is False
+    assert result.claims[0].reason == "claim_not_supported_by_quote"
+    assert result.citations == []
+
+
+def test_fabricated_number_is_not_verified(validator, chunk):
+    result = _claim(validator, chunk, "The dropout rate is 0.3.", "dropout rate of 0.5")
+    assert result.claims[0].reason == "claim_number_not_in_quote"
+    assert result.verification_status == "insufficient"
+
+
+def test_number_must_appear_verbatim(validator, chunk):
+    result = _claim(
+        validator, chunk, "Dropout is applied to all 12 layers.", "dropout rate of 0.5"
+    )
+    assert result.claims[0].reason == "claim_number_not_in_quote"
+
+
+def test_negated_claim_against_positive_quote_is_rejected(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "Dropout was not used in the encoder.",
+        "dropout rate of 0.5 in every layer",
+    )
+    assert result.claims[0].reason == "claim_negation_mismatch"
+    assert result.verification_status == "insufficient"
+
+
+def test_paraphrase_with_matching_content_is_verified(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "A dropout rate of 0.5 was applied in each encoder layer.",
+        "dropout rate of 0.5 in every layer",
+    )
+    assert result.verification_status == "verified"
+    assert result.claims[0].verified is True
+
+
+def test_plural_and_inflection_are_tolerated(validator):
+    source = make_chunk(
+        text="The optimizer updates parameters with Adam during training."
+    )
+    result = _claim(
+        validator,
+        source,
+        "The optimizer updated the parameter with Adam.",
+        "optimizer updates parameters with Adam",
+    )
+    assert result.verification_status == "verified"
+
+
+def test_one_supported_and_one_hallucinated_claim_is_partial(validator, chunk):
+    result = validator.validate(
+        _output(
+            [
+                {
+                    "text": "The dropout rate is 0.5.",
+                    "chunk_id": str(chunk.chunk_id),
+                    "quote": "dropout rate of 0.5",
+                },
+                {
+                    "text": "The model has twelve layers.",
+                    "chunk_id": str(chunk.chunk_id),
+                    "quote": "in every layer of the encoder",
+                },
+            ]
+        ),
+        [chunk],
+    )
+    assert result.verification_status == "partial"
+    assert result.dropped_claim_count == 1
+    assert result.answer_text == "The dropout rate is 0.5."
+    assert len(result.citations) == 1
+
+
+def test_claim_supported_by_quote_is_directly_testable():
+    from rag.validation import claim_supported_by_quote
+
+    assert claim_supported_by_quote("Dropout is 0.5.", "dropout rate of 0.5") is None
+    assert (
+        claim_supported_by_quote("Dropout is 0.7.", "dropout rate of 0.5")
+        == "claim_number_not_in_quote"
+    )
+    assert (
+        claim_supported_by_quote("Accuracy was 90%.", "dropout rate of 0.5")
+        == "claim_number_not_in_quote"
+    )

@@ -10,6 +10,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MINILM_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 MINILM_EMBEDDING_DIM = 384
+# Pinned Hugging Face revision of sentence-transformers/all-MiniLM-L6-v2.
+# Kept in sync with rag.embeddings.MINILM_MODEL_REVISION (the backend must not
+# import the rag package from its configuration).
+MINILM_EMBEDDING_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 
 _VERSION_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -72,7 +76,7 @@ class Settings(BaseSettings):
     retrieval_candidate_limit: int = 10
 
     embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
-    embedding_revision: str = "unknown"
+    embedding_revision: str = MINILM_EMBEDDING_REVISION
     embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"

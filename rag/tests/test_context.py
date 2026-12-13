@@ -27,8 +27,7 @@ def test_prompt_contains_question_sources_and_exact_text():
 
 def test_max_chunks_is_enforced():
     chunks = [
-        make_chunk(text=f"Distinct passage number {index}.")
-        for index in range(5)
+        make_chunk(text=f"Distinct passage number {index}.") for index in range(5)
     ]
     bundle = TrailContextBuilder().build(chunks, "question", max_chunks=2)
     assert len(bundle.chunks) == 2

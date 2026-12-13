@@ -10,7 +10,11 @@ were actually retrieved:
 3. The quote must be a normalized substring of that chunk's stored text.  The
    *returned* quote is the exact source substring, never the model's wording,
    so it is always verifiable against the stored evidence.
-4. Quotes must be 10..1000 normalized characters and must not contain URLs.
+4. The claim must be supported by the quote it cites, conservatively: every
+   number, identifier-like token and content word in the claim has to appear
+   in the quote (with a small allowance for morphology and synonyms).  A real
+   quote attached to an unrelated claim is therefore *not* enough to verify it.
+5. Quotes must be 10..1000 normalized characters and must not contain URLs.
 
 The resulting ``ValidationResult`` is either ``verified`` (all claims valid),
 ``partial`` (some claims dropped) or ``insufficient`` (no claim could be
@@ -45,6 +49,30 @@ MIN_QUOTE_CHARS = 10
 MAX_QUOTE_CHARS = 1000
 
 _URL_RE = re.compile(r"https?://", re.IGNORECASE)
+# Numbers (with exponents and an optional percent suffix) or word tokens
+# (hyphenated compounds stay together).  Applied to canonical text.
+_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?(?:e[+-]?\d+)?%?|[a-z]+(?:-[a-z]+)*")
+# Function words carry little evidential weight; they are ignored when checking
+# whether a claim's content is actually present in its quote.
+_STOPWORDS = frozenset(
+    """a an the of in on at to for with by from as and or but if then than that
+    this these those it its is are was were be been being we our you your they
+    their he she his her which who whom whose there here also using use used uses
+    has have had can could may might will would should does do did into over
+    under between about per via such more most less least very only all any each
+    both other same so up out about""".split()
+)
+# Negation flips meaning, so it must be present in the quote when it is present
+# in the claim (and vice versa).
+_NEGATIONS = frozenset(
+    {"not", "no", "never", "without", "none", "cannot", "neither", "nor"}
+)
+_MIN_STEM_CHARS = 4
+_MIN_STEM_RATIO = 0.6
+# At least this share of a claim's distinct content words must appear in the
+# quote.  Numbers and negation are checked exactly and separately, so this
+# threshold only tolerates paraphrase, not misattribution.
+_WORD_COVERAGE = 0.5
 _HYPHEN_MAP = {
     "\u2010": "-",  # hyphen
     "\u2011": "-",  # non-breaking hyphen
@@ -109,6 +137,80 @@ def find_source_span(haystack: str, needle: str) -> tuple[int, int] | None:
     return start, end
 
 
+def _tokens(text: str) -> list[str]:
+    return _TOKEN_RE.findall(canonical_text(text))
+
+
+def _is_number(token: str) -> bool:
+    return token[0].isdigit()
+
+
+def _common_prefix(left: str, right: str) -> int:
+    length = 0
+    for first, second in zip(left, right, strict=False):
+        if first != second:
+            break
+        length += 1
+    return length
+
+
+def _stems_match(claim_token: str, quote_tokens: set[str]) -> bool:
+    """Conservative morphology check for one claim word.
+
+    Exact matches always count.  Otherwise the two words must share a long
+    enough prefix (at least four characters and 60% of the shorter word), which
+    covers simple inflection (``layer``/``layers``, ``train``/``training``)
+    without matching unrelated words.
+    """
+
+    if claim_token in quote_tokens:
+        return True
+    for candidate in quote_tokens:
+        shared = _common_prefix(claim_token, candidate)
+        if (
+            shared >= _MIN_STEM_CHARS
+            and shared / min(len(claim_token), len(candidate)) >= _MIN_STEM_RATIO
+        ):
+            return True
+    return False
+
+
+def claim_supported_by_quote(claim: str, quote: str) -> str | None:
+    """Return ``None`` when the quote plausibly supports the claim, else a reason.
+
+    This is intentionally conservative: it cannot prove entailment, but it
+    rejects the common failure where a model attaches a genuine quote to an
+    unrelated (or contradicting) claim.  Every number in the claim must occur in
+    the quote, negation must agree, and enough distinct content words must be
+    covered.
+    """
+
+    claim_tokens = _tokens(claim)
+    quote_tokens = _tokens(quote)
+    quote_set = set(quote_tokens)
+
+    for token in claim_tokens:
+        if _is_number(token) and token not in quote_set:
+            return "claim_number_not_in_quote"
+
+    claim_negated = bool(_NEGATIONS.intersection(claim_tokens))
+    quote_negated = bool(_NEGATIONS.intersection(quote_set))
+    if claim_negated != quote_negated:
+        return "claim_negation_mismatch"
+
+    content = {
+        token
+        for token in claim_tokens
+        if token not in _STOPWORDS and not _is_number(token) and len(token) > 1
+    }
+    if not content:
+        return None
+    covered = sum(1 for token in content if _stems_match(token, quote_set))
+    if covered / len(content) < _WORD_COVERAGE:
+        return "claim_not_supported_by_quote"
+    return None
+
+
 class TrailCitationValidator:
     """Citation validator implementing the ``CitationValidator`` protocol."""
 
@@ -165,9 +267,7 @@ class TrailCitationValidator:
             span = find_source_span(chunk.text, quote)
             assert span is not None  # _claim_problem already checked
             source_quote = chunk.text[span[0] : span[1]]
-            claims.append(
-                ClaimResult(text=text, chunk_id=chunk_id, verified=True)
-            )
+            claims.append(ClaimResult(text=text, chunk_id=chunk_id, verified=True))
             verified_texts.append(text)
             citations.append(
                 ValidatedCitation(
@@ -224,7 +324,7 @@ class TrailCitationValidator:
             return "url_in_claim"
         if find_source_span(chunk.text, quote) is None:
             return "quote_not_found"
-        return None
+        return claim_supported_by_quote(text, quote)
 
 
 def _parse_chunk_id(value: Any) -> uuid.UUID | None:
@@ -242,5 +342,6 @@ __all__ = [
     "MIN_QUOTE_CHARS",
     "TrailCitationValidator",
     "canonical_text",
+    "claim_supported_by_quote",
     "find_source_span",
 ]

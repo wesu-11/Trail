@@ -8,7 +8,10 @@ requires-python = ">=3.12"
 # PyTorch index (see ``[tool.uv.sources]``) so CUDA packages are never
 # downloaded; Trail runs on CPU only.
 dependencies = [
+    "httpx==0.29.0",
     "numpy>=2.0",
+    "pdfplumber==0.11.11",
+    "pypdf==7.3.1",
     "sentence-transformers==6.3.0",
     "torch",
 ]
@@ -25,7 +28,9 @@ explicit = true
 torch = { index = "pytorch-cpu" }
 
 [tool.pytest.ini_options]
-pythonpath = [".."]
+# The shared contracts live in the backend package (``backend/app``), so the
+# backend directory - not the repository root - must be importable.
+pythonpath = ["../backend"]
 testpaths = ["tests"]
 addopts = "-q"
 

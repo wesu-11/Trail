@@ -12,6 +12,7 @@ from app.config import Settings
 from app.errors import (
     AnswerNotFoundError,
     AppError,
+    UnprocessableError,
     UpstreamError,
     UpstreamTimeoutError,
 )
@@ -199,6 +200,8 @@ class QAService:
         return int((time.perf_counter() - started) * 1000)
 
     def _upstream_error(self, exc: PipelineError) -> AppError:
+        if exc.code == "index_incompatible":
+            return UnprocessableError(exc.message, code=exc.code, details=exc.details)
         if "timeout" in exc.code.lower():
             return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
         return UpstreamError(exc.message, code=exc.code, details=exc.details)
@@ -295,8 +298,11 @@ class QAService:
         status = (
             "verified" if len(accepted_claims) == len(validation.claims) else "partial"
         )
+        # Rebuild from the accepted claims: the validator's prose is never
+        # trusted beyond the claims that were actually verified.
+        answer_text = " ".join(claim.text for claim in accepted_claims)
         return ValidationResult(
-            answer_text=validation.answer_text,
+            answer_text=answer_text,
             verification_status=status,
             insufficient_evidence=False,
             claims=accepted_claims,

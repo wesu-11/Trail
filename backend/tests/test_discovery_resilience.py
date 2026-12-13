@@ -226,6 +226,95 @@ def test_failures_are_logged_with_attempt_context(caplog, sleeps):
         _provider(handler).search("x", 1, 0)
     messages = [record.message for record in caplog.records]
     assert any(
-        "timed out" in message and "attempt 1/3" in message
-        for message in messages
+        "timed out" in message and "attempt 1/3" in message for message in messages
     )
+
+
+def test_malformed_atom_feed_raises_upstream_error(sleeps):
+    handler = _sequence(httpx.Response(200, content=b"<feed><entry>broken"))
+    with pytest.raises(UpstreamError) as excinfo:
+        _provider(handler).search("x", 1, 0)
+    assert excinfo.value.code == "arxiv_invalid_response"
+    assert excinfo.value.status_code == 502
+
+
+def test_huge_retry_after_is_bounded_by_total_deadline(sleeps, monkeypatch):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: clock["now"])
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    handler = _sequence(
+        httpx.Response(429, headers={"Retry-After": "3600"}),
+        httpx.Response(429, headers={"Retry-After": "3600"}),
+        httpx.Response(429, headers={"Retry-After": "3600"}),
+    )
+    provider = _provider(handler, total_timeout_seconds=10.0)
+    provider._sleep = advance
+    with pytest.raises(RateLimitError):
+        provider.search("x", 1, 0)
+    # The first sleep is capped at the remaining deadline, then time is up.
+    assert sleeps == [10.0]
+    assert sum(sleeps) <= 10.0
+
+
+def test_total_deadline_stops_retries_even_when_attempts_remain(sleeps, monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: clock["now"])
+
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        clock["now"] += 6.0
+        return httpx.Response(503)
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    provider = _provider(handler, max_retries=5, total_timeout_seconds=10.0)
+    provider._sleep = advance
+    with pytest.raises(UpstreamError):
+        provider.search("x", 1, 0)
+    assert calls["count"] == 2
+    assert sum(sleeps) <= 10.0
+
+
+def test_close_releases_the_owned_client():
+    provider = ArxivDiscoveryProvider("http://arxiv.test/api/query")
+    client = provider._get_client()
+    assert not client.is_closed
+    provider.close()
+    assert client.is_closed
+    assert provider._owned_client is None
+
+
+def test_injected_client_is_not_closed_by_the_provider():
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    provider = ArxivDiscoveryProvider("http://arxiv.test/api/query", client=client)
+    provider.close()
+    assert not client.is_closed
+    client.close()
+
+
+def test_app_shutdown_closes_the_discovery_client(settings, db):
+    from fastapi.testclient import TestClient
+
+    from app.interfaces import AppServices
+    from app.main import create_app
+    from app.providers import unavailable_rag_services
+
+    engine, factory = db
+    discovery = ArxivDiscoveryProvider("http://arxiv.test/api/query")
+    application = create_app(
+        settings=settings,
+        services=AppServices(discovery=discovery, rag=unavailable_rag_services()),
+        session_factory=factory,
+    )
+    with TestClient(application):
+        client = discovery._get_client()
+        assert not client.is_closed
+    assert client.is_closed

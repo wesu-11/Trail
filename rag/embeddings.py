@@ -32,9 +32,14 @@ from app.interfaces import IngestionError, RetrievalError
 logger = logging.getLogger("trail.rag.embeddings")
 
 MINILM_MODEL_NAME = "all-MiniLM-L6-v2"
+# Pinned Hugging Face revision of sentence-transformers/all-MiniLM-L6-v2.
+# Loading an unpinned revision would silently change the vector space when the
+# upstream model is updated, invalidating every stored index.
+MINILM_MODEL_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MINILM_DIMENSION = 384
 MINILM_MAX_TOKENS = 256
-DEFAULT_REVISION = "unknown"
+DEFAULT_REVISION = MINILM_MODEL_REVISION
+UNKNOWN_REVISION = "unknown"
 
 _NORM_TOLERANCE = 1e-3
 
@@ -86,8 +91,25 @@ class MiniLMEmbedder:
     def _load_model(self) -> Any:
         from sentence_transformers import SentenceTransformer
 
-        logger.info("Loading embedding model %s on %s", self.model_name, self.device)
-        model = SentenceTransformer(self.model_name, device=self.device)
+        if not self.revision or self.revision == UNKNOWN_REVISION:
+            raise IngestionError(
+                "The embedding model revision is not pinned; refusing to load "
+                "an unpinned model.",
+                code="embedding_revision_unset",
+                retryable=False,
+                details={"model": self.model_name, "revision": self.revision},
+            )
+        logger.info(
+            "Loading embedding model %s@%s on %s",
+            self.model_name,
+            self.revision,
+            self.device,
+        )
+        model = SentenceTransformer(
+            self.model_name,
+            revision=self.revision,
+            device=self.device,
+        )
         return model
 
     # -- embedding --------------------------------------------------------
@@ -211,5 +233,7 @@ __all__ = [
     "MINILM_DIMENSION",
     "MINILM_MAX_TOKENS",
     "MINILM_MODEL_NAME",
+    "MINILM_MODEL_REVISION",
+    "UNKNOWN_REVISION",
     "MiniLMEmbedder",
 ]

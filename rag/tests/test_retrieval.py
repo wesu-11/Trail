@@ -146,9 +146,7 @@ def test_paper_scope_is_enforced(db):
     session.commit()
     session.close()
 
-    results = _retriever(db).retrieve(
-        "dropout rate", [paper.id], 10, INDEX_VERSION
-    )
+    results = _retriever(db).retrieve("dropout rate", [paper.id], 10, INDEX_VERSION)
     assert other_chunk.id not in {chunk.chunk_id for chunk in results}
     assert all(chunk.paper_id == paper.id for chunk in results)
 
@@ -194,3 +192,43 @@ def test_postgres_statement_uses_cosine_operator_and_filters():
     assert "paper_id IN" in sql
     assert "ORDER BY" in sql
     assert "LIMIT" in sql
+
+
+def _seed_incompatible(session):
+    paper, document = _seed_paper(session)
+    chunk = _seed_chunk(session, paper, document, 0, "A dropout rate of 0.5.")
+    chunk.embedding_revision = "some-other-revision"
+    session.commit()
+    return paper
+
+
+def test_incompatible_embedding_revision_is_rejected(db):
+    session = db()
+    paper = _seed_incompatible(session)
+    session.close()
+
+    with pytest.raises(RetrievalError) as excinfo:
+        _retriever(db).retrieve("dropout", [paper.id], 5, INDEX_VERSION)
+    assert excinfo.value.code == "index_incompatible"
+    assert excinfo.value.details["incompatible_chunks"] == 1
+
+
+def test_incompatible_embedding_normalization_is_rejected(db):
+    session = db()
+    paper, document = _seed_paper(session)
+    chunk = _seed_chunk(session, paper, document, 0, "A dropout rate of 0.5.")
+    chunk.embedding_normalized = False
+    session.commit()
+    session.close()
+
+    with pytest.raises(RetrievalError) as excinfo:
+        _retriever(db).retrieve("dropout", [paper.id], 5, INDEX_VERSION)
+    assert excinfo.value.code == "index_incompatible"
+
+
+def test_compatible_index_is_not_rejected(db):
+    session = db()
+    paper, _, _, _ = _seed(session)
+    session.close()
+    results = _retriever(db).retrieve("dropout", [paper.id], 5, INDEX_VERSION)
+    assert results

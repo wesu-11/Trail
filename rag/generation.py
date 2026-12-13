@@ -102,9 +102,7 @@ def validate_model_output(
                     details={"claim_index": index, "missing": missing_claim},
                 )
             if claim_schema.get("additionalProperties") is False:
-                extra_claim = [
-                    name for name in claim if name not in claim_properties
-                ]
+                extra_claim = [name for name in claim if name not in claim_properties]
                 if extra_claim:
                     raise GenerationError(
                         "A claim contains undeclared fields.",
@@ -313,12 +311,15 @@ class GeminiLLMProvider:
         if max_tokens is not None:
             payload["generationConfig"]["maxOutputTokens"] = max_tokens
         url = f"{self.base_url}/models/{self.model_name}:generateContent"
+        # The API key travels in the authentication header, never in the URL,
+        # so it cannot leak through request logs or error messages.
+        headers = {"x-goog-api-key": self.api_key}
         with httpx.Client(
             timeout=self.timeout_seconds, transport=self.transport
         ) as client:
             response = client.post(
                 url,
-                params={"key": self.api_key},
+                headers=headers,
                 json=payload,
             )
             if response.status_code >= 500:

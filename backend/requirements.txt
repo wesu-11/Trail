@@ -8,5 +8,15 @@ psycopg[binary]==3.3.10
 pgvector==0.5.1
 httpx==0.29.0
 
+# The RAG package (loaded through RAG_SERVICES_FACTORY) runs in-process, so the
+# backend needs its runtime dependencies too: PDF parsing for ingestion and the
+# sentence-transformers/torch stack for embeddings. torch must come from the
+# CPU-only index: pip install torch --index-url https://download.pytorch.org/whl/cpu
+pdfplumber==0.11.11
+pypdf==7.3.1
+numpy>=2.0
+sentence-transformers==6.3.0
+torch
+
 pytest==9.2.0
 ruff==0.17.7

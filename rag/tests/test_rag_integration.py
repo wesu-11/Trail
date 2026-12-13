@@ -50,6 +50,7 @@ def app_env(tmp_path):
         data_dir=str(tmp_path),
         rag_services_factory="",
         llm_provider="mock",
+        embedding_revision=HashingEmbedder.revision,
     )
     engine, factory = create_engine_and_session_factory(settings.database_url)
     Base.metadata.create_all(engine)
@@ -251,9 +252,7 @@ def test_ask_route_all_unsupported_is_insufficient(app_env):
 
 def test_ask_route_provider_failure_is_502_not_abstention(app_env):
     paper_id, _ = _seed_paper(app_env["factory"], app_env["settings"])
-    app_env["generator"].error = GenerationError(
-        "provider down", code="provider_error"
-    )
+    app_env["generator"].error = GenerationError("provider down", code="provider_error")
 
     response = _ask(app_env["client"], paper_id)
     assert response.status_code == 502

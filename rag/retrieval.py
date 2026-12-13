@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from app.interfaces import RetrievalError, RetrievedChunk
 from app.models import Chunk
-from sqlalchemy import bindparam, select
+from sqlalchemy import Float, bindparam, func, or_, select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("trail.rag.retrieval")
@@ -85,7 +85,10 @@ def build_postgres_statement(
         value=list(vector),
         type_=Chunk.embedding.type,
     )
-    distance = Chunk.embedding.op("<=>")(query_vector)
+    # ``<=>`` returns a scalar distance.  The return type must be declared
+    # explicitly: without it SQLAlchemy infers the embedding's vector type and
+    # the driver tries to parse the float distance as a vector.
+    distance = Chunk.embedding.op("<=>", return_type=Float)(query_vector)
     return (
         select(Chunk, distance.label("distance"))
         .where(
@@ -128,6 +131,7 @@ class PgVectorRetriever:
         session = self.session_factory()
         try:
             dialect = session.get_bind().dialect.name
+            self._reject_incompatible_index(session, ids, index_version)
             if dialect == "postgresql":
                 return self._postgres(session, ids, index_version, limit, vector)
             return self._python_cosine(session, ids, index_version, limit, vector)
@@ -155,6 +159,50 @@ class PgVectorRetriever:
                 retryable=False,
                 details={"cause": type(exc).__name__},
             ) from exc
+
+    def _reject_incompatible_index(
+        self,
+        session: Session,
+        paper_ids: list[uuid.UUID],
+        index_version: str,
+    ) -> None:
+        """Fail loudly if stored chunks were built with another embedder.
+
+        The index version usually encodes the embedding configuration, but it
+        can be overridden.  Comparing the stored embedding metadata with the
+        query embedder prevents comparing vectors from different spaces, which
+        would silently produce meaningless rankings.
+        """
+
+        incompatible = session.scalar(
+            select(func.count())
+            .select_from(Chunk)
+            .where(
+                Chunk.paper_id.in_(paper_ids),
+                Chunk.index_version == index_version,
+                or_(
+                    Chunk.embedding_model != self.embedder.model_name,
+                    Chunk.embedding_revision != self.embedder.revision,
+                    Chunk.embedding_dim != self.embedder.dimension,
+                    Chunk.embedding_normalized != self.embedder.normalized,
+                ),
+            )
+        )
+        if incompatible:
+            raise RetrievalError(
+                "The stored index was built with a different embedding "
+                "configuration; reprocess the paper.",
+                code="index_incompatible",
+                retryable=False,
+                details={
+                    "incompatible_chunks": int(incompatible),
+                    "index_version": index_version,
+                    "embedding_model": self.embedder.model_name,
+                    "embedding_revision": self.embedder.revision,
+                    "embedding_dim": self.embedder.dimension,
+                    "embedding_normalized": self.embedder.normalized,
+                },
+            )
 
     def _postgres(
         self,
