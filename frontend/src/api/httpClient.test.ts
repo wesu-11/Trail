@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from './errors'
+import { createHttpClient } from './httpClient'
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function makeClient(fetchImpl: ReturnType<typeof vi.fn>) {
+  return createHttpClient({ baseUrl: 'http://api.test', fetchImpl: fetchImpl as unknown as typeof fetch })
+}
+
+describe('httpClient', () => {
+  it('builds discovery requests with query parameters', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ items: [] }))
+    const api = makeClient(fetchImpl)
+
+    await api.discovery({ q: 'attention', limit: 5, offset: 10 })
+
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('http://api.test/api/v1/discovery/papers?q=attention&limit=5&offset=10')
+    expect(init.method).toBeUndefined()
+  })
+
+  it('omits optional parameters that were not provided', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ items: [] }))
+    const api = makeClient(fetchImpl)
+
+    await api.discovery({ q: 'bert' })
+
+    expect(fetchImpl.mock.calls[0][0]).toBe('http://api.test/api/v1/discovery/papers?q=bert')
+  })
+
+  it('POSTs add with the documented body shape', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse({ paper_id: 'p-1', status: 'ready' }),
+    )
+    const api = makeClient(fetchImpl)
+
+    const result = await api.addLibraryPaper('1706.03762')
+
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('http://api.test/api/v1/library/papers')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ external_id: '1706.03762' })
+    expect(init.headers['Content-Type']).toBe('application/json')
+    expect(result).toEqual({ paper_id: 'p-1', status: 'ready' })
+  })
+
+  it('parses the documented error envelope into ApiError', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'paper_processing', message: 'Already processing', details: { status: 'processing' } } },
+        409,
+      ),
+    )
+    const api = makeClient(fetchImpl)
+
+    const error = await api.addLibraryPaper('1706.03762').catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({
+      status: 409,
+      code: 'paper_processing',
+      message: 'Already processing',
+      details: { status: 'processing' },
+    })
+  })
+
+  it('maps network failures to a network_error ApiError', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new TypeError('fetch failed'))
+    const api = makeClient(fetchImpl)
+
+    const error = await api.listLibrary().catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 0, code: 'network_error' })
+  })
+
+  it('handles non-envelope error bodies without crashing', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('oops', { status: 500 }))
+    const api = makeClient(fetchImpl)
+
+    const error = await api.health().catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 500, code: 'server_error' })
+  })
+
+  it('encodes path parameters for paper and answer lookups', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ paper_id: 'x', title: 't', status: 'ready' }))
+    const api = makeClient(fetchImpl)
+
+    await api.getPaper('id with space')
+    await api.getAnswer('answer/1')
+
+    expect(fetchImpl.mock.calls[0][0]).toBe('http://api.test/api/v1/library/papers/id%20with%20space')
+    expect(fetchImpl.mock.calls[1][0]).toBe('http://api.test/api/v1/answers/answer%2F1')
+  })
+
+  it('POSTs search and ask with the documented bodies', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ query: 'q', results: [] }))
+    const api = makeClient(fetchImpl)
+
+    await api.searchPaper({ paper_id: 'p1', query: 'dropout', limit: 5 })
+    expect(fetchImpl.mock.calls[0][0]).toBe('http://api.test/api/v1/search')
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      paper_id: 'p1',
+      query: 'dropout',
+      limit: 5,
+    })
+
+    fetchImpl.mockResolvedValue(jsonResponse({}))
+    await api.ask({ paper_id: 'p1', question: 'What?' })
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({
+      paper_id: 'p1',
+      question: 'What?',
+    })
+  })
+})
