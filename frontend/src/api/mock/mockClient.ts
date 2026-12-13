@@ -5,6 +5,7 @@ import type {
   AskResponse,
   Citation,
   DiscoveryItem,
+  DocumentInfo,
   LibraryItem,
   PaperDetail,
   PaperStatus,
@@ -208,12 +209,13 @@ interface LibraryRecord {
   error: string | null
   added_at: string
   processing_time_ms: number | null
-  document_id: string
+  /** Only present once processing succeeded (the backend creates it then). */
+  document_id: string | null
 }
 
 /** Minimal document derived from a metadata-only corpus entry's abstract. */
 function deriveDocument(corpus: CorpusPaper): PaperFixture {
-  const fixture: PaperFixture = { ...corpus, categories: [], sections: [], references: [], chunks: [] }
+  const fixture: PaperFixture = { ...corpus, categories: [], references: [], chunks: [] }
   const sentences = splitSentences(fixture.abstract)
   const groups: string[] = []
   for (let i = 0; i < sentences.length; i += 2) {
@@ -228,20 +230,7 @@ function deriveDocument(corpus: CorpusPaper): PaperFixture {
       text,
     }),
   )
-  return {
-    ...fixture,
-    sections: [
-      {
-        path: 'Abstract',
-        level: 0,
-        chunk_count: chunks.length,
-        page_start: 1,
-        page_end: chunks.length,
-      },
-    ],
-    references: [],
-    chunks,
-  }
+  return { ...fixture, references: [], chunks }
 }
 
 export function createMockClient(options: MockClientOptions = {}): TrailApi {
@@ -404,7 +393,7 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
           document_id: existing.document_id,
           chunk_count: fixture.chunks.length,
           references_count: fixture.references.length,
-          processing_time_ms: existing.processing_time_ms ?? 0,
+          processing_time_ms: null,
           error: null,
           reused: true,
         }
@@ -414,7 +403,6 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
       const attempt = (attempts.get(trimmed) ?? 0) + 1
       attempts.set(trimmed, attempt)
       const paperId = existing?.paper_id ?? detUuid(`paper:${trimmed}`)
-      const documentId = existing?.document_id ?? detUuid(`document:${trimmed}`)
       const startedAt = Date.now()
 
       // Record exists with status processing before the first await, so a
@@ -426,7 +414,7 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
         error: null,
         added_at: existing?.added_at ?? new Date().toISOString(),
         processing_time_ms: null,
-        document_id: documentId,
+        document_id: null,
       }
       records.set(trimmed, processing)
 
@@ -445,7 +433,7 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
         return {
           paper_id: paperId,
           status: 'failed',
-          document_id: documentId,
+          document_id: null,
           chunk_count: 0,
           references_count: 0,
           processing_time_ms: processingTimeMs,
@@ -458,12 +446,13 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
         status: 'ready',
         error: null,
         processing_time_ms: processingTimeMs,
+        document_id: detUuid(`document:${trimmed}`),
       }
       records.set(trimmed, ready)
       return {
         paper_id: paperId,
         status: 'ready',
-        document_id: documentId,
+        document_id: ready.document_id,
         chunk_count: fixture.chunks.length,
         references_count: fixture.references.length,
         processing_time_ms: processingTimeMs,
@@ -491,30 +480,42 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
       await sleep(latency.paper)
       const record = findByPaperId(paperId)
       const fixture = record.fixture
-      const pageCount = fixture.chunks.reduce((max, chunk) => Math.max(max, chunk.page_start), 0)
+      const ready = record.status === 'ready'
+      const pageCount = fixture.chunks.reduce((max, chunk) => Math.max(max, chunk.page_end), 0)
+      const document: DocumentInfo | null =
+        ready && record.document_id
+          ? {
+              document_id: record.document_id,
+              status: 'extracted',
+              page_count: pageCount,
+              content_hash: detUuid(`hash:${fixture.external_id}`).replace(/-/g, ''),
+              parser_name: 'mock-pdf-parser',
+              parser_version: '1.0.0',
+              warnings: [],
+              extracted_at: record.added_at,
+              error: null,
+            }
+          : null
       return {
         paper_id: record.paper_id,
-        title: fixture.title,
-        status: record.status,
-        source: 'arxiv',
         external_id: fixture.external_id,
-        authors: fixture.authors,
+        source: 'arxiv',
+        title: fixture.title,
         abstract: fixture.abstract,
-        published: fixture.published,
+        authors: fixture.authors,
+        published_at: fixture.published,
         year: fixture.year,
-        url: `https://arxiv.org/abs/${fixture.external_id}`,
+        venue: null,
+        doi: null,
         pdf_url: `https://arxiv.org/pdf/${fixture.external_id}`,
+        status: record.status,
         error: record.error,
-        added_at: record.added_at,
         index_version: 'minilm-v1',
-        document_id: record.document_id,
-        document_status: record.status === 'failed' ? 'failed' : record.status === 'processing' ? 'stored' : 'extracted',
-        page_count: pageCount,
-        chunk_count: record.status === 'ready' ? fixture.chunks.length : 0,
-        references_count: fixture.references.length,
-        processing_time_ms: record.processing_time_ms ?? undefined,
-        sections: fixture.sections,
-        references: fixture.references,
+        processing_started_at: record.status === 'processing' ? record.added_at : null,
+        added_at: record.added_at,
+        document,
+        chunk_count: ready ? fixture.chunks.length : 0,
+        references: ready ? fixture.references : [],
       }
     },
 

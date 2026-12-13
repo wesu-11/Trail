@@ -85,7 +85,8 @@ describe('mockClient: discovery', () => {
 
     const detail = await api.getPaper(added.paper_id)
     expect(detail.title).toMatch(/Retrieval-Augmented Generation/)
-    expect(detail.sections?.[0].path).toBe('Abstract')
+    expect(detail.published_at).toBeTruthy()
+    expect(detail.document?.document_id).toBe(added.document_id)
 
     const search = await api.searchPaper({ paper_id: added.paper_id, query: 'retrieval' })
     expect(search.results.length).toBeGreaterThan(0)
@@ -197,7 +198,7 @@ describe('mockClient: paper detail', () => {
     await expectApiError(fastClient().getPaper('nope'), 404, 'paper_not_found')
   })
 
-  it('returns metadata, sections and references', async () => {
+  it('returns metadata, nested document info and references', async () => {
     const api = fastClient()
     const { paper_id } = await api.addLibraryPaper('1706.03762')
     const detail = await api.getPaper(paper_id)
@@ -208,13 +209,16 @@ describe('mockClient: paper detail', () => {
       status: 'ready',
       external_id: '1706.03762',
       source: 'arxiv',
+      published_at: '2017-06-12',
     })
     expect(detail.abstract).toContain('Transformer')
-    expect(detail.sections?.length).toBeGreaterThan(0)
-    expect(detail.sections?.some((section) => section.path === '4 Results')).toBe(true)
+    expect(detail.document?.status).toBe('extracted')
+    expect(detail.document?.page_count).toBeGreaterThan(0)
     expect(detail.references?.length).toBe(4)
-    expect(detail.page_count).toBeGreaterThan(0)
-    expect(detail.url).toBe('https://arxiv.org/abs/1706.03762')
+    expect(detail.chunk_count).toBeGreaterThan(0)
+    expect(detail).not.toHaveProperty('sections')
+    expect(detail).not.toHaveProperty('url')
+    expect(detail).not.toHaveProperty('published')
   })
 })
 

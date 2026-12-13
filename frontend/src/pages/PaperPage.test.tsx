@@ -18,7 +18,7 @@ async function openReadyPaper(client = fastMock(), externalId = '1706.03762') {
 }
 
 describe('PaperPage: overview', () => {
-  it('shows title, abstract, sections and references after processing', async () => {
+  it('shows title, abstract, details and references after processing', async () => {
     await openReadyPaper()
 
     expect(
@@ -31,13 +31,9 @@ describe('PaperPage: overview', () => {
     expect(screen.getByRole('heading', { name: 'Abstract' })).toBeInTheDocument()
     expect(screen.getByText(/the Transformer, based solely on attention/)).toBeInTheDocument()
 
-    // Sections
-    expect(screen.getByRole('heading', { name: 'Sections' })).toBeInTheDocument()
-    expect(screen.getByText('4 Results')).toBeInTheDocument()
-    expect(screen.getByText('3 Model Architecture > 3.2 Attention')).toBeInTheDocument()
-
-    // Details
+    // Details (from the backend PaperDetail schema)
     expect(screen.getByText('1706.03762')).toBeInTheDocument()
+    expect(screen.getByText('2017-06-12')).toBeInTheDocument()
     expect(screen.getByText('arXiv abs ↗')).toBeInTheDocument()
   })
 

@@ -16,7 +16,24 @@ function GroupHeading({ children }: { children: string }) {
   return <h2 className={eyebrow}>{children}</h2>
 }
 
+function formatDateTime(value: string | null | undefined): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleString()
+}
+
+/** arXiv abs URL derived from the external id (the detail schema has no `url`). */
+function arxivAbsUrl(paper: PaperDetail): string | null {
+  if (!paper.external_id) return null
+  return safeExternalUrl(`https://arxiv.org/abs/${encodeURIComponent(paper.external_id)}`)
+}
+
 export function OverviewPanel({ paper }: { paper: PaperDetail }) {
+  const document = paper.document
+  const absUrl = arxivAbsUrl(paper)
+  const pdfUrl = safeExternalUrl(paper.pdf_url)
+
   return (
     <div className="space-y-10">
       <section aria-labelledby="abstract-heading">
@@ -31,34 +48,23 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
       <section aria-labelledby="details-heading" className="border-t border-zinc-900 pt-8">
         <GroupHeading>Paper details</GroupHeading>
         <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
-          <MetaItem label="arXiv id" value={paper.external_id ?? null} />
-          <MetaItem label="Published" value={paper.published ?? null} />
+          <MetaItem label="arXiv id" value={paper.external_id} />
+          <MetaItem label="Published" value={paper.published_at ?? null} />
           <MetaItem label="Year" value={paper.year ?? null} />
           <MetaItem label="Venue" value={paper.venue ?? null} />
           <MetaItem label="DOI" value={paper.doi ?? null} />
-          <MetaItem label="Source" value={paper.source ?? null} />
-          <MetaItem label="Pages" value={paper.page_count ?? null} />
+          <MetaItem label="Source" value={paper.source} />
+          <MetaItem label="Pages" value={document?.page_count ?? null} />
           <MetaItem label="Chunks" value={paper.chunk_count ?? null} />
-          <MetaItem label="References" value={paper.references_count ?? null} />
-          <MetaItem
-            label="Processing time"
-            value={
-              paper.processing_time_ms != null
-                ? `${(paper.processing_time_ms / 1000).toFixed(1)}s`
-                : null
-            }
-          />
-          <MetaItem label="Index version" value={paper.index_version ?? null} />
-          <MetaItem
-            label="Added"
-            value={paper.added_at ? new Date(paper.added_at).toLocaleString() : null}
-          />
+          <MetaItem label="References" value={paper.references?.length ?? null} />
+          <MetaItem label="Index version" value={paper.index_version} />
+          <MetaItem label="Added" value={formatDateTime(paper.added_at)} />
         </dl>
-        {(safeExternalUrl(paper.url) || safeExternalUrl(paper.pdf_url)) && (
+        {(absUrl || pdfUrl) && (
           <div className="mt-5 flex flex-wrap gap-5 border-t border-zinc-900 pt-4 text-xs">
-            {safeExternalUrl(paper.url) && (
+            {absUrl && (
               <a
-                href={safeExternalUrl(paper.url) as string}
+                href={absUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
@@ -66,9 +72,9 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
                 arXiv abs ↗
               </a>
             )}
-            {safeExternalUrl(paper.pdf_url) && (
+            {pdfUrl && (
               <a
-                href={safeExternalUrl(paper.pdf_url) as string}
+                href={pdfUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
@@ -80,39 +86,16 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
         )}
       </section>
 
-      <section aria-labelledby="sections-heading" className="border-t border-zinc-900 pt-8">
-        <GroupHeading>Sections</GroupHeading>
-        {paper.sections && paper.sections.length > 0 ? (
-          <ul className="mt-3 divide-y divide-zinc-900/80">
-            {paper.sections.map((section) => (
-              <li
-                key={section.path}
-                className="flex items-center justify-between gap-4 py-2 text-sm"
-                style={{ paddingLeft: `${Math.min(section.level ?? 0, 4) * 14}px` }}
-              >
-                <span className="truncate text-zinc-400">{section.path}</span>
-                <span className="flex shrink-0 items-center gap-3 text-xs text-zinc-600">
-                  {section.chunk_count != null && (
-                    <span>
-                      {section.chunk_count} chunk{section.chunk_count === 1 ? '' : 's'}
-                    </span>
-                  )}
-                  {section.page_start != null && (
-                    <span>
-                      p. {section.page_start}
-                      {section.page_end != null && section.page_end !== section.page_start
-                        ? `–${section.page_end}`
-                        : ''}
-                    </span>
-                  )}
-                </span>
-              </li>
+      {document?.warnings && document.warnings.length > 0 && (
+        <section aria-labelledby="warnings-heading" className="border-t border-zinc-900 pt-8">
+          <GroupHeading>Extraction warnings</GroupHeading>
+          <ul className="mt-3 max-w-3xl space-y-1.5 text-sm leading-6 text-amber-200/70">
+            {document.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
             ))}
           </ul>
-        ) : (
-          <p className="mt-3 text-sm text-zinc-500">Section structure was not available.</p>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   )
 }

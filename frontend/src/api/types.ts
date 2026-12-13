@@ -1,12 +1,11 @@
 /**
  * Request/response types for the Trail backend contracts.
  *
- * These mirror `docs/architecture/system-design.md` §7 (API contracts) exactly:
- * required vs optional fields follow the documented shapes. The only loosely
- * specified response is `GET /library/papers/{paper_id}` ("paper metadata,
- * status, document info, chunk count, and references"); `PaperDetail` below is
- * the frontend's typed projection of that description. If the backend differs,
- * adjust this file only — nothing else in the app invents fields.
+ * The source of truth is the backend FastAPI OpenAPI schema (see
+ * `contracts/backendSchemas.json`, snapshotted from `app.openapi()`); these
+ * types mirror its component schemas field-for-field. Nothing else in the app
+ * invents fields: `contract.test.ts` fails if these types and the mock
+ * responses drift from the snapshot.
  */
 
 // ---------------------------------------------------------------------------
@@ -27,6 +26,8 @@ export interface ApiErrorEnvelope {
 
 export interface HealthResponse {
   status: string
+  /** Component availability, populated by /health/rag. */
+  services?: Record<string, string>
 }
 
 // ---------------------------------------------------------------------------
@@ -44,9 +45,9 @@ export interface DiscoveryParams {
 
 /**
  * An author as the backend may return it: a plain display string, or a simple
- * object (arXiv metadata is name-based; `given`/`family` are accepted because
- * the contract only commits to "authors (may be empty)"). Normalized for
- * display by `lib/authors.ts`.
+ * object. `PaperDetail.authors` is typed `any[]` by the backend schema, so the
+ * frontend accepts the shapes it knows how to display; `lib/authors.ts`
+ * normalizes them. Discovery authors are always strings.
  */
 export type Author =
   | string
@@ -58,7 +59,7 @@ export interface DiscoveryItem {
   external_id: string
   title: string
   /** May be empty. */
-  authors: Author[]
+  authors: string[]
   published?: string | null
   abstract?: string | null
   /** Required. */
@@ -91,10 +92,10 @@ export interface AddPaperResponse {
   document_id?: string | null
   chunk_count?: number
   references_count?: number
-  processing_time_ms?: number
+  processing_time_ms?: number | null
   error?: string | null
-  /** Optional; present when an already-ready paper was returned without reprocessing. */
-  reused?: boolean
+  /** Optional; true when an already-ready paper was returned without reprocessing. */
+  reused?: boolean | null
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ export interface LibraryItem {
   status: PaperStatus
   chunk_count?: number
   references_count?: number
-  added_at?: string
+  added_at?: string | null
 }
 
 export interface LibraryResponse {
@@ -128,15 +129,6 @@ export interface LibraryResponse {
 // ---------------------------------------------------------------------------
 // GET /api/v1/library/papers/{paper_id}
 // ---------------------------------------------------------------------------
-
-export interface SectionInfo {
-  /** Section path, e.g. "3 Method > 3.2 Model". */
-  path: string
-  level?: number
-  chunk_count?: number
-  page_start?: number | null
-  page_end?: number | null
-}
 
 export interface ReferenceObject {
   title?: string
@@ -149,39 +141,56 @@ export interface ReferenceObject {
   [key: string]: unknown
 }
 
-/** References are "a list of strings or simple objects" (system-design §7). */
+/**
+ * References are a list of arbitrary JSON values in the backend schema
+ * (`list[Any]`); the documented ingestion output is "a list of strings or
+ * simple objects", which is what the UI formats.
+ */
 export type Reference = string | ReferenceObject
 
+/** Nested document metadata returned by `GET /library/papers/{paper_id}`. */
+export interface DocumentInfo {
+  /** Required. */
+  document_id: string
+  /** Required. Backend document status: stored | extracted | failed. */
+  status: string
+  page_count?: number | null
+  content_hash?: string | null
+  parser_name?: string | null
+  parser_version?: string | null
+  warnings?: string[]
+  extracted_at?: string | null
+  error?: string | null
+}
+
+/**
+ * `GET /api/v1/library/papers/{paper_id}` response, matching the backend
+ * `PaperDetail` schema exactly. Document metadata is nested under `document`;
+ * there is no `url`, `sections`, `references_count` or `processing_time_ms`.
+ */
 export interface PaperDetail {
   // Required
   paper_id: string
+  external_id: string
+  source: string
   title: string
   status: PaperStatus
+  index_version: string
   // Paper metadata
-  source?: string
-  external_id?: string
-  authors?: Author[]
   abstract?: string | null
-  published?: string | null
+  authors?: Author[]
+  published_at?: string | null
   year?: number | null
   venue?: string | null
   doi?: string | null
-  /** arXiv abs URL, when the backend provides one. */
-  url?: string | null
   pdf_url?: string | null
   error?: string | null
-  added_at?: string
-  index_version?: string
+  processing_started_at?: string | null
+  added_at?: string | null
   // Document info
-  document_id?: string | null
-  document_status?: string | null
-  page_count?: number | null
-  // Counts and timing
+  document?: DocumentInfo | null
+  // Counts and references
   chunk_count?: number
-  references_count?: number
-  processing_time_ms?: number
-  // Structure
-  sections?: SectionInfo[]
   references?: Reference[]
 }
 

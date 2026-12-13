@@ -1,4 +1,4 @@
-import type { Reference, SectionInfo } from '../types'
+import type { Reference } from '../types'
 
 /**
  * Fixture data for the mock API client.
@@ -26,7 +26,6 @@ export interface PaperFixture {
   year: number
   abstract: string
   categories: string[]
-  sections: SectionInfo[]
   references: Reference[]
   chunks: ChunkFixture[]
   /** Simulates a PDF that fails extraction on the first add; a retry succeeds. */
@@ -112,13 +111,6 @@ export const FIXTURE_PAPERS: PaperFixture[] = [
     abstract:
       'The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train.',
     categories: ['cs.CL', 'cs.LG'],
-    sections: [
-      { path: 'Abstract', level: 0, chunk_count: 1, page_start: 1, page_end: 1 },
-      { path: '1 Introduction', level: 1, chunk_count: 1, page_start: 1, page_end: 2 },
-      { path: '3 Model Architecture > 3.2 Attention', level: 2, chunk_count: 2, page_start: 4, page_end: 6 },
-      { path: '4 Results', level: 1, chunk_count: 2, page_start: 7, page_end: 8 },
-      { path: '5 Conclusion', level: 1, chunk_count: 1, page_start: 9, page_end: 9 },
-    ],
     references: attentionReferences,
     chunks: [
       {
@@ -181,13 +173,6 @@ export const FIXTURE_PAPERS: PaperFixture[] = [
     abstract:
       'We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers. BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers. The pre-trained model can be fine-tuned with one additional output layer to create state-of-the-art models for a wide range of tasks.',
     categories: ['cs.CL'],
-    sections: [
-      { path: 'Abstract', level: 0, chunk_count: 1, page_start: 1, page_end: 1 },
-      { path: '1 Introduction', level: 1, chunk_count: 1, page_start: 1, page_end: 2 },
-      { path: '3 Method > 3.2 Masked LM', level: 2, chunk_count: 1, page_start: 4, page_end: 4 },
-      { path: '4 Experiments', level: 1, chunk_count: 2, page_start: 7, page_end: 9 },
-      { path: '5 Conclusion', level: 1, chunk_count: 1, page_start: 9, page_end: 9 },
-    ],
     references: bertReferences,
     chunks: [
       {
@@ -243,13 +228,6 @@ export const FIXTURE_PAPERS: PaperFixture[] = [
     abstract:
       'Deeper neural networks are more difficult to train. We present a residual learning framework to ease the training of networks that are substantially deeper than those used previously. We explicitly reformulate the layers as learning residual functions with reference to the layer inputs, instead of learning unreferenced functions.',
     categories: ['cs.CV'],
-    sections: [
-      { path: 'Abstract', level: 0, chunk_count: 1, page_start: 1, page_end: 1 },
-      { path: '1 Introduction', level: 1, chunk_count: 1, page_start: 1, page_end: 2 },
-      { path: '3 Residual Learning', level: 1, chunk_count: 2, page_start: 3, page_end: 4 },
-      { path: '4 Experiments', level: 1, chunk_count: 1, page_start: 6, page_end: 7 },
-      { path: '5 Conclusion', level: 1, chunk_count: 1, page_start: 8, page_end: 8 },
-    ],
     references: resnetReferences,
     chunks: [
       {
@@ -305,13 +283,6 @@ export const FIXTURE_PAPERS: PaperFixture[] = [
     abstract:
       'Neural Network based sequence-to-sequence models have enjoyed great success in machine translation. We present a general end-to-end approach to sequence learning that makes minimal assumptions on the sequence structure and uses a single LSTM network.',
     categories: ['cs.CL', 'cs.LG'],
-    sections: [
-      { path: 'Abstract', level: 0, chunk_count: 1, page_start: 1, page_end: 1 },
-      { path: '1 Introduction', level: 1, chunk_count: 1, page_start: 1, page_end: 2 },
-      { path: '2 Model', level: 1, chunk_count: 1, page_start: 3, page_end: 3 },
-      { path: '4 Results', level: 1, chunk_count: 1, page_start: 6, page_end: 6 },
-      { path: '5 Conclusion', level: 1, chunk_count: 1, page_start: 7, page_end: 7 },
-    ],
     references: seq2seqReferences,
     // First add fails (simulates a poor text layer); a retry succeeds.
     failFirstAdd: true,
@@ -363,14 +334,6 @@ export const FIXTURE_PAPERS: PaperFixture[] = [
     abstract:
       'We show that scaling up language models greatly improves task-agnostic, few-shot performance, sometimes even reaching competitiveness with prior state-of-the-art fine-tuning approaches. We train GPT-3, an autoregressive language model with 175 billion parameters, and test its performance in the few-shot setting.',
     categories: ['cs.CL'],
-    sections: [
-      { path: 'Abstract', level: 0, chunk_count: 1, page_start: 1, page_end: 1 },
-      { path: '1 Introduction', level: 1, chunk_count: 1, page_start: 1, page_end: 3 },
-      { path: '3 Approach > 3.2 Few-Shot', level: 2, chunk_count: 1, page_start: 6, page_end: 6 },
-      { path: '4 Results', level: 1, chunk_count: 1, page_start: 15, page_end: 16 },
-      { path: '5 Limitations', level: 1, chunk_count: 1, page_start: 24, page_end: 24 },
-      { path: '6 Conclusion', level: 1, chunk_count: 1, page_start: 25, page_end: 25 },
-    ],
     references: gpt3References,
     chunks: [
       {

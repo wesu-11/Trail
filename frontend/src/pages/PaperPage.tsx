@@ -31,12 +31,8 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ]
 
 function arxivUrl(paper: PaperDetail): string | null {
-  const fromApi = safeExternalUrl(paper.url)
-  if (fromApi) return fromApi
-  if (paper.external_id) {
-    return safeExternalUrl(`https://arxiv.org/abs/${encodeURIComponent(paper.external_id)}`)
-  }
-  return null
+  if (!paper.external_id) return null
+  return safeExternalUrl(`https://arxiv.org/abs/${encodeURIComponent(paper.external_id)}`)
 }
 
 function authorsLine(paper: PaperDetail): string | null {
@@ -199,8 +195,8 @@ export function PaperPage() {
                 } ${active ? 'after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-zinc-300' : ''}`}
               >
                 {label}
-                {id === 'references' && paper.references_count != null && (
-                  <span className="ml-1.5 text-xs text-zinc-600">{paper.references_count}</span>
+                {id === 'references' && paper.references != null && paper.references.length > 0 && (
+                  <span className="ml-1.5 text-xs text-zinc-600">{paper.references.length}</span>
                 )}
               </button>
             )
