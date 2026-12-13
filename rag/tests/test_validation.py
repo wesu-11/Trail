@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 
 import pytest
@@ -769,3 +770,124 @@ def test_tolerant_match_rejects_changed_content_in_the_same_passage(validator):
     )
     assert result.claims[0].reason == "quote_not_found"
     assert result.verification_status == "insufficient"
+
+
+# -- exact Attention Is All You Need source passage ------------------------
+#
+# "How does the paper define an attention function, and how is its output
+#  computed from the values?"
+#
+# The sentence explaining the weighted sum is split across pages 3-4 by the
+# Figure 2 float.  Before the fix the figure band sat between "weighted sum"
+# and "of the values", so a contiguous Gemini quote of the sentence could never
+# match the chunk.
+
+ATTENTION_SOURCE_LINES = {
+    3: [
+        (681.2, "3.2 Attention"),
+        (
+            701.3,
+            "An attention function can be described as mapping a query and a set "
+            "of key-value pairs to an output,",
+        ),
+        (
+            712.2,
+            "where the query, keys, values, and output are all vectors. The "
+            "output is computed as a weighted sum",
+        ),
+    ],
+    4: [
+        (70.9, "Scaled Dot-Product Attention"),
+        (70.9, "Multi-Head Attention"),
+        (
+            274.2,
+            "Figure 2: (left) Scaled Dot-Product Attention. (right) Multi-Head "
+            "Attention consists of several",
+        ),
+        (285.1, "attention layers running in parallel."),
+        (
+            316.9,
+            "of the values, where the weight assigned to each value is computed "
+            "by a compatibility function of the",
+        ),
+        (327.8, "query with the corresponding key."),
+    ],
+}
+
+WEIGHTED_SUM_QUOTE = (
+    "The output is computed as a weighted sum of the values, where the weight "
+    "assigned to each value is computed by a compatibility function of the "
+    "query with the corresponding key."
+)
+
+
+def _attention_extraction():
+    from rag.ingestion.types import Line, PageText, RawExtraction
+
+    pages = [
+        PageText(
+            number=number,
+            width=612.0,
+            height=792.0,
+            lines=[
+                Line(text=text, page=number, x0=108.0, x1=504.0, top=top, size=10.0)
+                for top, text in lines
+            ],
+        )
+        for number, lines in ATTENTION_SOURCE_LINES.items()
+    ]
+    return RawExtraction(
+        pages=pages, parser_name="test", parser_version="1", warnings=[]
+    )
+
+
+def test_attention_weighted_sum_claim_is_verified_end_to_end():
+    from rag.ingestion.chunking import SectionAwareChunker
+    from rag.ingestion.config import IngestionConfig
+    from rag.ingestion.structure import build_structured_document
+    from rag.tests.helpers import make_chunk
+
+    document = build_structured_document(_attention_extraction())
+    # The interrupted sentence is contiguous in the document text (modulo the
+    # line break that normalization collapses).
+    assert re.search(r"weighted sum\s+of the values", document.text)
+
+    chunks = SectionAwareChunker(IngestionConfig()).chunk(document)
+    span = next(chunk for chunk in chunks if "weighted sum" in chunk.text)
+    retrieved = make_chunk(
+        text=span.text,
+        section_path=span.section_path,
+        page_start=span.page_start,
+        page_end=span.page_end,
+    )
+
+    output = {
+        "answer": "Attention maps a query and key-value pairs to an output.",
+        "claims": [
+            {
+                "text": (
+                    "The output is a weighted sum of the values, weighted by a "
+                    "compatibility function of the query and key."
+                ),
+                "chunk_id": str(retrieved.chunk_id),
+                "quote": WEIGHTED_SUM_QUOTE,
+            }
+        ],
+        "insufficient_evidence": False,
+        "reason": None,
+    }
+    result = TrailCitationValidator().validate(output, [retrieved])
+
+    assert result.verification_status == "verified"
+    assert result.insufficient_evidence is False
+    citation = result.citations[0]
+    # Exact source span, preserved chunk ID and metadata.
+    assert citation.quote in span.text
+    assert citation.chunk_id == retrieved.chunk_id
+    assert retrieved.section_path == "3.2 Attention"
+    assert retrieved.page_start == 3
+    assert retrieved.page_end == 4
+    # The quote is the exact source slice, so its offset is well-defined.
+    assert span.text[span.text.find(citation.quote) :][: len(citation.quote)] == (
+        citation.quote
+    )

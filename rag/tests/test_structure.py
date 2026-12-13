@@ -143,3 +143,49 @@ def test_long_all_caps_heading_is_still_detected(tmp_path) -> None:
     document = _structure(tmp_path, build_pdf([page]))
     titles = [section.title for section in document.sections]
     assert "ACKNOWLEDGEMENTS" in titles
+
+
+def _line(text: str, top: float, page: int = 4):
+    from rag.ingestion.types import Line
+
+    return Line(text=text, page=page, x0=108.0, x1=504.0, top=top, size=10.0)
+
+
+def test_figure_band_interrupting_a_paragraph_is_moved_after_it():
+    from rag.ingestion.structure import _defer_interleaved_figures
+
+    lines = [
+        _line("Scaled Dot-Product Attention", 70.9),
+        _line("Multi-Head Attention", 70.9),
+        _line(
+            "Figure 2: (left) Scaled Dot-Product Attention. (right) Multi-Head "
+            "Attention consists of several",
+            274.2,
+        ),
+        _line("attention layers running in parallel.", 285.1),
+        _line("of the values, where the weight assigned to each value", 316.9),
+        _line("query with the corresponding key.", 327.8),
+        _line("3.2.1 Scaled Dot-Product Attention", 350.8),
+    ]
+    ordered = _defer_interleaved_figures(lines)
+
+    # Every line is kept, only the order changes.
+    assert sorted(line.text for line in ordered) == sorted(line.text for line in lines)
+    texts = [line.text for line in ordered]
+    assert texts[0].startswith("of the values")
+    assert texts[1].startswith("query with")
+    assert texts.index(
+        "Figure 2: (left) Scaled Dot-Product Attention. (right) "
+        "Multi-Head Attention consists of several"
+    ) > texts.index("query with the corresponding key.")
+
+
+def test_figure_caption_between_paragraphs_stays_in_place():
+    from rag.ingestion.structure import _defer_interleaved_figures
+
+    lines = [
+        _line("Previous paragraph ends here.", 400.0, page=3),
+        _line("Figure 1: The Transformer - model architecture.", 412.0, page=3),
+        _line("The Transformer follows this overall architecture.", 436.5, page=3),
+    ]
+    assert _defer_interleaved_figures(lines) == lines

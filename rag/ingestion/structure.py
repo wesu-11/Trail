@@ -16,6 +16,7 @@ from rag.ingestion.preprocess import (
     normalize_line,
 )
 from rag.ingestion.types import (
+    Line,
     PageText,
     RawExtraction,
     SectionNode,
@@ -35,6 +36,8 @@ _REFERENCE_START_RE = re.compile(r"^(?:\[\d+\]|\d+[.)]\s|[A-Z][A-Za-z'\-]+,\s)")
 _PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:/|of)\s*\d+)?$", re.IGNORECASE)
 _CITATION_LIKE_RE = re.compile(r"^\d+\.\s+[A-Z][a-z]+,\s")
 _DIGITS_RE = re.compile(r"\d+")
+_FIGURE_CAPTION_RE = re.compile(r"^(?:figure|fig\.|table)\s*\d+[:.]", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"[.!?:]$")
 
 _TOP_REGION = 0.12
 _BOTTOM_REGION = 0.88
@@ -76,6 +79,86 @@ def _header_footer_keys(pages: list[PageText]) -> tuple[set[int], list[str]]:
 
 def _is_page_number(line_text: str) -> bool:
     return bool(_PAGE_NUMBER_RE.match(line_text.strip()))
+
+
+def _is_continuation(line: Line, previous: Line | None) -> bool:
+    """Whether ``line`` continues the paragraph above it."""
+
+    text = line.text.strip()
+    if text[:1].islower():
+        return True
+    if previous is None:
+        return False
+    return not _SENTENCE_END_RE.search(previous.text.strip())
+
+
+def _defer_interleaved_figures(lines: list[Line]) -> list[Line]:
+    """Move a figure band that interrupts a paragraph below that paragraph.
+
+    Floats (figures with their labels and caption) often sit between two halves
+    of a sentence.  A contiguous quote of that sentence can then never match
+    the document text.  When the line after a caption continues a paragraph,
+    the caption band - the caption plus the sparsely separated label lines
+    above it - is moved after the continuation.  Every line is kept and only
+    the order changes.
+    """
+
+    captions = [
+        index
+        for index, line in enumerate(lines)
+        if _FIGURE_CAPTION_RE.match(line.text.strip())
+    ]
+    if not captions:
+        return lines
+
+    gaps = [
+        later.top - earlier.top
+        for earlier, later in zip(lines, lines[1:], strict=False)
+        if later.top > earlier.top
+    ]
+    dense_gap = median(gaps) * 1.8 if gaps else 0.0
+
+    ordered = list(lines)
+    for index in reversed(captions):
+        caption = lines[index]
+        # Identity, not equality: duplicate lines must not be confused.
+        position = next(
+            position for position, line in enumerate(ordered) if line is caption
+        )
+        band_start = position
+        cursor = position - 1
+        while cursor >= 0:
+            gap = ordered[cursor + 1].top - ordered[cursor].top
+            if 0 < gap <= dense_gap:
+                break
+            band_start = cursor
+            cursor -= 1
+
+        # The caption itself may wrap over several lines.
+        caption_end = position
+        while caption_end + 1 < len(ordered):
+            gap = ordered[caption_end + 1].top - ordered[caption_end].top
+            if gap > dense_gap or _SENTENCE_END_RE.search(
+                ordered[caption_end].text.strip()
+            ):
+                break
+            caption_end += 1
+
+        following = caption_end + 1
+        if following >= len(ordered) or not _is_continuation(
+            ordered[following], ordered[caption_end]
+        ):
+            continue
+        end = following
+        while end + 1 < len(ordered) and _is_continuation(
+            ordered[end + 1], ordered[end]
+        ):
+            end += 1
+
+        band = ordered[band_start : caption_end + 1]
+        rest = ordered[caption_end + 1 : end + 1]
+        ordered[band_start : end + 1] = rest + band
+    return ordered
 
 
 def _is_heading(text: str, size: float, body_size: float, bold: bool) -> bool:
@@ -185,9 +268,8 @@ def build_structured_document(
     blocks: list[TextBlock] = []
     text = ""
     for page in extraction.pages:
-        for line in page.lines:
-            if id(line) in removed_lines:
-                continue
+        page_lines = [line for line in page.lines if id(line) not in removed_lines]
+        for line in _defer_interleaved_figures(page_lines):
             line_text = normalize_line(line.text)
             if not line_text:
                 continue
