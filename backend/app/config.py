@@ -87,7 +87,10 @@ class Settings(BaseSettings):
     index_version_override: str | None = None
 
     llm_provider: str = "gemini"
-    llm_model: str = "gemini"
+    # A real Gemini model ID (the resource name without the ``models/`` prefix
+    # also works).  Kept in sync with rag.generation.DEFAULT_MODEL; the backend
+    # must not import the rag package from its configuration.
+    llm_model: str = "gemini-3.5-flash-lite"
     prompt_version: str = "v1"
 
     rag_services_factory: str = "rag.services:build_services"

@@ -28,11 +28,46 @@ from app.interfaces import GenerationError
 logger = logging.getLogger("trail.rag.generation")
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
-DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-2.0-flash"
+# The Gemini API (v1beta) mounts models under /models/{model}:generateContent.
+GEMINI_API_VERSION = "v1beta"
+DEFAULT_GEMINI_BASE_URL = (
+    f"https://generativelanguage.googleapis.com/{GEMINI_API_VERSION}"
+)
+# Current Flash-Lite model, as recommended by the Gemini docs for new
+# projects.  Override with LLM_MODEL (backend setting ``llm_model``) when a
+# different model is available to the account.
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_ATTEMPTS = 2  # one retry at most
+_MODEL_PREFIX = "models/"
+_MAX_ERROR_BODY_CHARS = 500
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+
+
+def normalize_model_name(model: str) -> str:
+    """Return the bare model ID.
+
+    The Models API returns resource names like ``models/gemini-3.5-flash-lite``;
+    accepting them must not produce ``/models/models/...`` in the URL.
+    """
+
+    value = (model or "").strip()
+    while value.startswith(_MODEL_PREFIX):
+        value = value[len(_MODEL_PREFIX) :]
+    return value.strip("/")
+
+
+def generate_content_url(base_url: str, model: str) -> str:
+    """Build the generateContent endpoint for ``model``."""
+
+    normalized = normalize_model_name(model)
+    if not normalized:
+        raise GenerationError(
+            "A Gemini model ID is required.",
+            code="provider_not_configured",
+            retryable=False,
+        )
+    return f"{base_url.rstrip('/')}/models/{normalized}:generateContent"
 
 
 def validate_model_output(
@@ -223,7 +258,7 @@ class GeminiLLMProvider:
                 retryable=False,
             )
         self.api_key = api_key
-        self.model_name = model
+        self.model_name = normalize_model_name(model) or DEFAULT_MODEL
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.transport = transport
@@ -238,7 +273,7 @@ class GeminiLLMProvider:
         api_key = os.environ.get(GEMINI_API_KEY_ENV, "").strip()
         return cls(
             api_key,
-            model=getattr(settings, "llm_model", DEFAULT_MODEL),
+            model=getattr(settings, "llm_model", DEFAULT_MODEL) or DEFAULT_MODEL,
             timeout_seconds=getattr(settings, "llm_timeout_seconds", 30.0),
             transport=transport,
         )
@@ -310,7 +345,7 @@ class GeminiLLMProvider:
         }
         if max_tokens is not None:
             payload["generationConfig"]["maxOutputTokens"] = max_tokens
-        url = f"{self.base_url}/models/{self.model_name}:generateContent"
+        url = generate_content_url(self.base_url, self.model_name)
         # The API key travels in the authentication header, never in the URL,
         # so it cannot leak through request logs or error messages.
         headers = {"x-goog-api-key": self.api_key}
@@ -323,18 +358,28 @@ class GeminiLLMProvider:
                 json=payload,
             )
             if response.status_code >= 500:
+                details = _error_details(response)
+                logger.warning("Gemini server error: %s", details)
                 raise GenerationError(
                     "The Gemini provider returned a server error.",
                     code="provider_error",
                     retryable=True,
-                    details={"status": response.status_code},
+                    details=details,
                 )
             if response.status_code >= 400:
+                details = _error_details(response)
+                # Log Google's actual error so a 404 (bad model ID or endpoint)
+                # is diagnosable.  Headers and the API key are never logged.
+                logger.error(
+                    "Gemini rejected the request for model %s: %s",
+                    self.model_name,
+                    details,
+                )
                 raise GenerationError(
                     "The Gemini provider rejected the request.",
                     code="provider_error",
                     retryable=False,
-                    details={"status": response.status_code},
+                    details=details,
                 )
             data = response.json()
         try:
@@ -346,6 +391,30 @@ class GeminiLLMProvider:
                 retryable=True,
                 details={"keys": sorted(data) if isinstance(data, dict) else []},
             ) from exc
+
+
+def _error_details(response: httpx.Response) -> dict[str, Any]:
+    """Extract Google's error fields from a failed response, without secrets."""
+
+    details: dict[str, Any] = {"status": response.status_code}
+    try:
+        body = response.json()
+    except ValueError:
+        text = " ".join(response.text.split())[:_MAX_ERROR_BODY_CHARS]
+        if text:
+            details["body"] = text
+        return details
+
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        for key in ("code", "status", "message"):
+            if error.get(key) is not None:
+                details[f"error_{key}"] = error[key]
+    else:
+        text = " ".join(str(body).split())[:_MAX_ERROR_BODY_CHARS]
+        if text:
+            details["body"] = text
+    return details
 
 
 def _parse_json(raw: str) -> Any:
@@ -365,7 +434,10 @@ __all__ = [
     "DEFAULT_GEMINI_BASE_URL",
     "DEFAULT_MODEL",
     "GEMINI_API_KEY_ENV",
+    "GEMINI_API_VERSION",
     "GeminiLLMProvider",
     "MockLLMProvider",
+    "generate_content_url",
+    "normalize_model_name",
     "validate_model_output",
 ]

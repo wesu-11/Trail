@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from app.interfaces import ANSWER_SCHEMA, GenerationError
 
 from rag.generation import (
+    DEFAULT_GEMINI_BASE_URL,
+    DEFAULT_MODEL,
     GEMINI_API_KEY_ENV,
     GeminiLLMProvider,
     MockLLMProvider,
+    generate_content_url,
+    normalize_model_name,
     validate_model_output,
 )
 from rag.tests.helpers import valid_output
@@ -215,3 +221,148 @@ def test_gemini_malformed_response_shape_is_retried_then_fails():
 
     with pytest.raises(GenerationError):
         _gemini(handler).generate_structured("prompt", ANSWER_SCHEMA)
+
+
+# -- endpoint construction and model selection -----------------------------
+
+
+def test_base_url_is_the_v1beta_gemini_api():
+    assert DEFAULT_GEMINI_BASE_URL == (
+        "https://generativelanguage.googleapis.com/v1beta"
+    )
+
+
+def test_default_model_is_a_real_model_id():
+    assert DEFAULT_MODEL != "gemini"
+    assert "/" not in DEFAULT_MODEL
+    assert DEFAULT_MODEL.startswith("gemini-")
+
+
+def test_generate_content_url_construction():
+    assert generate_content_url(
+        "https://generativelanguage.googleapis.com/v1beta",
+        "gemini-3.5-flash-lite",
+    ) == (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent"
+    )
+
+
+def test_generate_content_url_normalizes_base_and_model():
+    url = generate_content_url("https://host/v1beta/", "models/gemini-x")
+    assert url == "https://host/v1beta/models/gemini-x:generateContent"
+    assert "models/models/" not in url
+
+
+def test_generate_content_url_requires_a_model():
+    from app.interfaces import GenerationError
+
+    with pytest.raises(GenerationError) as excinfo:
+        generate_content_url("https://host/v1beta", "models/")
+    assert excinfo.value.code == "provider_not_configured"
+
+
+def test_normalize_model_name():
+    assert normalize_model_name("gemini-x") == "gemini-x"
+    assert normalize_model_name("models/gemini-x") == "gemini-x"
+    assert normalize_model_name("models/models/gemini-x") == "gemini-x"
+    assert normalize_model_name("  ") == ""
+
+
+def test_request_path_has_no_double_models_prefix():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _gemini_response({"text": json.dumps(valid_output(CHUNK_ID))})
+
+    _gemini(handler, model="models/gemini-test").generate_structured(
+        "prompt", ANSWER_SCHEMA
+    )
+    assert seen[0].url.path == "/v1beta/models/gemini-test:generateContent"
+
+
+def test_from_settings_uses_and_normalizes_configured_model(monkeypatch):
+    monkeypatch.setenv(GEMINI_API_KEY_ENV, "env-key")
+    provider = GeminiLLMProvider.from_settings(
+        SimpleNamespace(llm_model="models/gemini-3.5-flash-lite")
+    )
+    assert provider.model_name == "gemini-3.5-flash-lite"
+
+
+def test_from_settings_defaults_when_model_is_empty(monkeypatch):
+    monkeypatch.setenv(GEMINI_API_KEY_ENV, "env-key")
+    provider = GeminiLLMProvider.from_settings(SimpleNamespace(llm_model=""))
+    assert provider.model_name == DEFAULT_MODEL
+
+
+# -- provider error handling ----------------------------------------------
+
+
+def test_gemini_404_preserves_google_error_body(caplog):
+    body = {
+        "error": {
+            "code": 404,
+            "message": "models/gemini:generateContent is not found",
+            "status": "NOT_FOUND",
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json=body)
+
+    with caplog.at_level(logging.ERROR, logger="trail.rag.generation"):
+        with pytest.raises(GenerationError) as excinfo:
+            _gemini(handler, key="secret-key").generate_structured(
+                "prompt", ANSWER_SCHEMA
+            )
+
+    error = excinfo.value
+    assert error.code == "provider_error"
+    assert error.retryable is False
+    assert error.details["status"] == 404
+    assert error.details["error_status"] == "NOT_FOUND"
+    assert "not found" in error.details["error_message"]
+    # Google's error is logged and preserved, but the key never leaks.
+    assert "NOT_FOUND" in caplog.text
+    assert "secret-key" not in caplog.text
+    assert "secret-key" not in str(error.details)
+
+
+def test_gemini_404_is_not_retried():
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(404, json={"error": {"code": 404}})
+
+    with pytest.raises(GenerationError):
+        _gemini(handler).generate_structured("prompt", ANSWER_SCHEMA)
+    assert calls["count"] == 1
+
+
+def test_gemini_server_error_preserves_body_and_is_retried():
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return httpx.Response(
+                503,
+                json={"error": {"code": 503, "status": "UNAVAILABLE"}},
+            )
+        return _gemini_response({"text": json.dumps(valid_output(CHUNK_ID))})
+
+    result = _gemini(handler).generate_structured("prompt", ANSWER_SCHEMA)
+    assert result["claims"]
+    assert calls["count"] == 2
+
+
+def test_gemini_non_json_error_body_is_preserved():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text="upstream proxy said no")
+
+    with pytest.raises(GenerationError) as excinfo:
+        _gemini(handler).generate_structured("prompt", ANSWER_SCHEMA)
+    assert excinfo.value.details["status"] == 400
+    assert "upstream proxy said no" in excinfo.value.details["body"]
