@@ -23,6 +23,11 @@ DEFAULT_USER_AGENT = "Trail/0.1 (academic research assistant)"
 _ACCEPT = "application/atom+xml"
 # Statuses worth retrying: rate limiting and transient server-side failures.
 _RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+# arXiv asks for at most one request every three seconds over a single
+# connection (https://info.arxiv.org/help/api/tou.html).  Retries and
+# Retry-After waits are floored at this interval; requests are never issued
+# faster, even across separate calls on the same provider.
+MIN_REQUEST_INTERVAL_SECONDS = 3.0
 
 _VERSION_RE = re.compile(r"v\d+$")
 
@@ -157,6 +162,7 @@ class ArxivDiscoveryProvider:
         user_agent: str = DEFAULT_USER_AGENT,
         backoff_base_seconds: float = 1.0,
         backoff_max_seconds: float = 8.0,
+        min_request_interval_seconds: float = MIN_REQUEST_INTERVAL_SECONDS,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.base_url = base_url
@@ -173,6 +179,8 @@ class ArxivDiscoveryProvider:
         self.user_agent = user_agent
         self.backoff_base_seconds = backoff_base_seconds
         self.backoff_max_seconds = backoff_max_seconds
+        self.min_request_interval_seconds = max(0.0, min_request_interval_seconds)
+        self._last_request_at: float | None = None
         self._sleep = sleep or time.sleep
         self._client = client
         self._owned_client: httpx.Client | None = None
@@ -184,9 +192,10 @@ class ArxivDiscoveryProvider:
         if self._owned_client is None:
             self._owned_client = httpx.Client(
                 follow_redirects=True,
+                # arXiv asks for a single connection at a time.
                 limits=httpx.Limits(
-                    max_keepalive_connections=4,
-                    max_connections=8,
+                    max_keepalive_connections=1,
+                    max_connections=1,
                 ),
             )
         return self._owned_client
@@ -231,20 +240,39 @@ class ArxivDiscoveryProvider:
             pool=min(5.0, read),
         )
 
+    def _policy_delay(self) -> float:
+        """Seconds to wait so consecutive requests respect arXiv's policy."""
+
+        if self._last_request_at is None:
+            return 0.0
+        elapsed = time.monotonic() - self._last_request_at
+        return max(0.0, self.min_request_interval_seconds - elapsed)
+
     def _request(self, params: dict[str, str]) -> bytes:
         attempts = max(1, self.max_retries + 1)
         client = self._get_client()
         deadline = time.monotonic() + self.total_timeout_seconds
+        # The classification of the *latest* outcome wins: an earlier timeout
+        # must not mask a later rate limit or server error (and vice versa).
         last_timeout: Exception | None = None
         last_error: Exception | None = None
         last_status: int | None = None
+        delay = 0.0
 
         for attempt in range(attempts):
-            retry_after: float | None = None
-            remaining = self._remaining(deadline)
-            if remaining <= 0:
-                last_timeout = last_timeout or TimeoutError("total deadline exceeded")
+            # Space requests: at least the policy interval since the previous
+            # one, and at least the retry backoff / Retry-After when retrying.
+            delay = max(delay, self._policy_delay())
+            if delay > 0:
+                remaining = self._remaining(deadline)
+                if remaining <= 0:
+                    break
+                self._sleep(min(delay, remaining))
+                delay = 0.0
+            if self._remaining(deadline) <= 0:
                 break
+
+            self._last_request_at = time.monotonic()
             try:
                 response = client.get(
                     self.base_url,
@@ -255,6 +283,8 @@ class ArxivDiscoveryProvider:
             except httpx.TimeoutException as exc:
                 last_timeout = exc
                 last_status = None
+                last_error = None
+                delay = self._backoff_seconds(attempt)
                 logger.warning(
                     "arXiv request timed out (attempt %d/%d, %.1fs): %s",
                     attempt + 1,
@@ -265,6 +295,7 @@ class ArxivDiscoveryProvider:
             except httpx.HTTPError as exc:
                 last_error = exc
                 last_status = None
+                delay = self._backoff_seconds(attempt)
                 logger.warning(
                     "arXiv request failed (attempt %d/%d): %s: %s",
                     attempt + 1,
@@ -279,6 +310,8 @@ class ArxivDiscoveryProvider:
                 if response.status_code in _RETRYABLE_STATUSES:
                     last_status = response.status_code
                     last_timeout = None
+                    last_error = None
+                    delay = max(retry_after or 0.0, self._backoff_seconds(attempt))
                     logger.warning(
                         "arXiv returned %d (attempt %d/%d, retry_after=%s)",
                         response.status_code,
@@ -297,23 +330,6 @@ class ArxivDiscoveryProvider:
                         details={"status": response.status_code},
                     )
 
-            if attempt < attempts - 1:
-                remaining = self._remaining(deadline)
-                if remaining <= 0:
-                    break
-                delay = (
-                    retry_after
-                    if retry_after is not None
-                    else self._backoff_seconds(attempt)
-                )
-                # Never sleep past the deadline; a hostile Retry-After cannot
-                # stall the request indefinitely.
-                self._sleep(min(delay, remaining))
-
-        if last_status == 429:
-            raise RateLimitError(
-                details={"attempts": attempts, "base_url": self.base_url}
-            )
         if last_timeout is not None:
             raise UpstreamTimeoutError(
                 "arXiv request timed out.",
@@ -323,6 +339,10 @@ class ArxivDiscoveryProvider:
                     "total_timeout_seconds": self.total_timeout_seconds,
                     "cause": str(last_timeout),
                 },
+            )
+        if last_status == 429:
+            raise RateLimitError(
+                details={"attempts": attempts, "base_url": self.base_url}
             )
         if last_status is not None:
             raise UpstreamError(

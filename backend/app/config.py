@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     arxiv_connect_timeout_seconds: float = 5.0
     arxiv_max_retries: int = 2
     arxiv_user_agent: str = "Trail/0.1 (academic research assistant)"
+    # arXiv asks for at most one request every three seconds on one connection.
+    arxiv_min_request_interval_seconds: float = 3.0
 
     ingestion_deadline_seconds: float = 120.0
     ingestion_cancel_grace_seconds: float = 0.25

@@ -86,6 +86,8 @@ def test_backoff_grows_exponentially_and_is_capped(sleeps):
         max_retries=3,
         backoff_base_seconds=1.0,
         backoff_max_seconds=3.0,
+        # Isolate the backoff curve from arXiv's 3s request policy.
+        min_request_interval_seconds=0.0,
     )
     provider.search("x", 1, 0)
     # 1s, 2s, then capped at 3s (jitter disabled).
@@ -339,3 +341,105 @@ def test_later_server_error_overrides_earlier_timeout(sleeps):
     with pytest.raises(UpstreamError) as excinfo:
         _provider(handler).search("x", 1, 0)
     assert excinfo.value.status_code == 502
+
+
+# -- arXiv request policy (one request per 3 seconds) ----------------------
+
+
+def _fake_clock(monkeypatch, sleeps):
+    state = {"now": 0.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: state["now"])
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        state["now"] += seconds
+
+    return advance
+
+
+def test_retries_are_spaced_at_least_three_seconds_apart(sleeps, monkeypatch):
+    advance = _fake_clock(monkeypatch, sleeps)
+    handler = _sequence(
+        httpx.ReadTimeout("timeout"),
+        httpx.ReadTimeout("timeout"),
+        httpx.Response(200, content=FEED),
+    )
+    assert _provider(handler, sleep=advance).search("x", 1, 0)
+    # Backoff is 1s then 2s, but arXiv's policy floors every retry at 3s.
+    assert sleeps == [3.0, 3.0]
+
+
+def test_short_retry_after_is_raised_to_the_policy_interval(sleeps, monkeypatch):
+    advance = _fake_clock(monkeypatch, sleeps)
+    handler = _sequence(
+        httpx.Response(429, headers={"Retry-After": "1"}),
+        httpx.Response(200, content=FEED),
+    )
+    assert _provider(handler, sleep=advance).search("x", 1, 0)
+    assert sleeps == [3.0]
+
+
+def test_separate_calls_are_spaced_too(sleeps, monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: clock["now"])
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    sleeps.clear()
+    provider = _provider(
+        lambda request: httpx.Response(200, content=FEED),
+        sleep=advance,
+    )
+    provider.search("first", 1, 0)
+    clock["now"] += 1.0  # only one second later
+    provider.search("second", 1, 0)
+    assert sleeps == [2.0]
+
+
+def test_deadline_exhaustion_after_server_error_reports_502(sleeps, monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: clock["now"])
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    provider = _provider(
+        lambda request: httpx.Response(503, headers={"Retry-After": "3600"}),
+        total_timeout_seconds=10.0,
+        sleep=advance,
+    )
+    # The last real outcome was a 503, so the failure must not be reported as
+    # a timeout just because the retry wait consumed the deadline.
+    with pytest.raises(UpstreamError) as excinfo:
+        provider.search("x", 1, 0)
+    assert excinfo.value.status_code == 502
+
+
+def test_deadline_exhaustion_after_rate_limit_reports_429(sleeps, monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr("app.discovery.time.monotonic", lambda: clock["now"])
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    provider = _provider(
+        lambda request: httpx.Response(429, headers={"Retry-After": "3600"}),
+        total_timeout_seconds=10.0,
+        sleep=advance,
+    )
+    with pytest.raises(RateLimitError):
+        provider.search("x", 1, 0)
+
+
+def test_owned_client_uses_a_single_connection():
+    provider = ArxivDiscoveryProvider("http://arxiv.test/api/query")
+    try:
+        pool = provider._get_client()._transport._pool
+        assert pool._max_connections == 1
+        assert pool._max_keepalive_connections == 1
+    finally:
+        provider.close()

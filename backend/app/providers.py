@@ -145,6 +145,7 @@ def build_app_services(settings: Settings) -> AppServices:
         connect_timeout_seconds=settings.arxiv_connect_timeout_seconds,
         max_retries=settings.arxiv_max_retries,
         user_agent=settings.arxiv_user_agent,
+        min_request_interval_seconds=settings.arxiv_min_request_interval_seconds,
     )
     return AppServices(discovery=discovery, rag=load_rag_services(settings))
 
