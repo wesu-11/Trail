@@ -559,4 +559,67 @@ This revised design makes the following changes to align with the existing codeb
 
 ---
 
+## 11. Implementation Notes (feature/rag)
+
+The initial RAG pipeline is implemented in the `rag` package. This section records
+the engineering decisions and the small deviations from the earlier sections.
+
+### 11.1 Files
+
+| File | Responsibility |
+|---|---|
+| `rag/embeddings.py` | `MiniLMEmbedder`: lazy CPU load of `all-MiniLM-L6-v2`, exact tokenizer length check (no truncation), normalization verification, picklable state (drops the loaded model for ingestion workers). |
+| `rag/retrieval.py` | `PgVectorRetriever`: question embedding + paper/index-version filtered search; pgvector `<=>` on PostgreSQL, cosine fallback on SQLite; `build_postgres_statement` for SQL-shape tests. |
+| `rag/context.py` | `TrailContextBuilder`: deduplication (Jaccard + containment), `max_chunks`/token-budget enforcement, labeled sources with exact text, question + strict instructions in the prompt. |
+| `rag/generation.py` | `validate_model_output` (strict `ANSWER_SCHEMA` check), `MockLLMProvider`, `GeminiLLMProvider` (REST via `httpx`). |
+| `rag/validation.py` | `TrailCitationValidator`, `canonical_text`, `find_source_span`: normalized quote matching that returns the exact source substring. |
+| `rag/services.py` | `build_services(settings)` and `build_generator(settings)`: the composition root used by `RAG_SERVICES_FACTORY`. |
+
+### 11.2 Decisions and deviations
+
+1. **Cosine operator**: retrieval uses pgvector `<=>` (cosine distance) rather than
+   `<->` (Euclidean). Section 3.3 of this document said `<->`; the architecture
+   requires cosine similarity, and `<=>` is exact cosine regardless of whether the
+   stored vectors are normalized. With normalized vectors the ranking is identical,
+   but `<=>` stays correct if a normalization flag ever drifts. The returned score is
+   `1 - cosine_distance`.
+2. **Quote matching**: quotes are matched on canonical text (whitespace collapsed,
+   hyphen variants mapped, lower-cased) and the citation stores the exact substring
+   from the source chunk, not the model's wording. This guarantees
+   `citation.quote in chunk.text` for the existing `QAService._sanitize_validation`
+   exact check and keeps displayed evidence faithful.
+3. **Safe answers**: `answer_text` is rebuilt from verified claim texts only. The
+   model's prose is never returned for `partial` or `insufficient` results. A
+   structurally invalid model output raises `GenerationError` (→ 502), so it is never
+   counted as an evidence abstention.
+4. **Context prompt**: because `LLMProvider.generate_structured` receives only the
+   prompt and schema, the question and the output rules are embedded in the prompt
+   built by `TrailContextBuilder`.
+5. **Token counting**: the context builder reuses
+   `rag.ingestion.tokens.estimate_tokens`, so chunk sizing and context sizing share
+   one conservative approximation.
+6. **Service wiring**: `build_services` accepts optional `session_factory`,
+   `embedder`, and `generator` so tests can bind the retriever to the application's
+   session without a second engine. Production callers pass only `settings`.
+7. **Gemini**: the adapter uses the REST endpoint through `httpx` (no new SDK
+   dependency). `GEMINI_API_KEY` is read from the environment; when it is absent the
+   factory returns the backend's `UnavailableGenerator`, so `/health/rag` reports it
+   as unavailable and no fake key is ever used.
+8. **CPU-only PyTorch**: `rag/pyproject.toml` pins `torch` to the explicit
+   `pytorch-cpu` index (`https://download.pytorch.org/whl/cpu`) via
+   `[tool.uv.sources]`; `rag/uv.lock` makes the install reproducible. No CUDA
+   packages are installed and `torch.cuda.is_available()` is false.
+9. **Unsupported citations**: the existing `QAService` only persists citations with
+   `support_status = "verified"`. The validator still marks dropped claims with a
+   reason in `ClaimResult`, which is persisted inside `answer_json` for audit.
+
+### 11.3 Remaining setup requirements
+
+- A real `GEMINI_API_KEY` (and a chosen Gemini model) to exercise live generation.
+- A PostgreSQL instance with pgvector to exercise the native vector path; tests
+  currently cover the compiled SQL shape and the SQLite cosine fallback.
+- The `all-MiniLM-L6-v2` weights are downloaded on first use and cached locally.
+
+---
+
 *End of RAG Design Document (Revised to Align with Existing Backend Contracts).*

@@ -1,3 +1,29 @@
+[project]
+name = "trail-rag"
+version = "0.1.0"
+description = "Trail RAG: ingestion, embeddings, retrieval, context, generation and validation."
+requires-python = ">=3.12"
+
+# The embedding stack. ``torch`` is resolved from the official CPU-only
+# PyTorch index (see ``[tool.uv.sources]``) so CUDA packages are never
+# downloaded; Trail runs on CPU only.
+dependencies = [
+    "numpy>=2.0",
+    "sentence-transformers==6.3.0",
+    "torch",
+]
+
+# CPU-only PyTorch wheels live on PyTorch's own index. Marking the index
+# ``explicit`` means only packages mapped to it in ``[tool.uv.sources]`` may
+# come from there; every other dependency stays on PyPI.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
 [tool.pytest.ini_options]
 pythonpath = [".."]
 testpaths = ["tests"]
