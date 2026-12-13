@@ -97,9 +97,18 @@ def _is_heading(text: str, size: float, body_size: float, bold: bool) -> bool:
     all_caps = (
         text.isupper() and sum(char.isalpha() for char in text) >= 3 and len(words) <= 8
     )
-    if (large or bold or all_caps) and text[:1].isupper() and not text.endswith("."):
-        return True
-    return False
+    if not (large or bold or all_caps):
+        return False
+    if not text[:1].isupper() or text.endswith("."):
+        return False
+    # Very short fragments ("A", "X", "QK T", "BLEU") are formula, figure or
+    # table labels far more often than headings; requiring a few letters and a
+    # minimum length keeps them out of the section tree.
+    if sum(char.isalpha() for char in text) < 4:
+        return False
+    if len(words) == 1 and len(text.strip()) < 6:
+        return False
+    return True
 
 
 def _strip_numbering(text: str) -> str:

@@ -115,13 +115,14 @@ def test_encrypted_error_is_classified() -> None:
     assert excinfo.value.code == "encrypted_pdf"
 
 
-def test_tight_inter_word_gaps_are_not_concatenated(tmp_path):
-    """Words separated by ~2.5pt must stay separate words.
+@pytest.mark.parametrize("gap", [1.8, 2.5])
+def test_tight_inter_word_gaps_are_not_concatenated(tmp_path, gap):
+    """Words separated by tight gaps must stay separate words.
 
-    Attention Is All You Need emits inter-word gaps around 2.5pt; pdfplumber's
+    Attention Is All You Need emits inter-word gaps of ~1.9-2.5pt; pdfplumber's
     3pt default merged them into "Inthisworkwepropose".  The first word is
     rendered alone to calibrate its exact width, then the next word is placed
-    2.5pt after it.
+    ``gap`` points after it.
     """
     probe_path = _write(tmp_path, build_pdf([[(100, 700, "In")]]))
     probe = PdfExtractor().extract(probe_path)
@@ -134,8 +135,8 @@ def test_tight_inter_word_gaps_are_not_concatenated(tmp_path):
             [
                 [
                     (100, 700, "In"),
-                    (first_x1 + 2.5, 700, "this"),
-                    (first_x1 + 2.5 + 20.0, 700, "work"),
+                    (first_x1 + gap, 700, "this"),
+                    (first_x1 + gap + 20.0, 700, "work"),
                 ]
             ]
         ),

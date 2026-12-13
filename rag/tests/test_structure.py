@@ -111,3 +111,35 @@ def test_nested_section_end_boundaries(tmp_path) -> None:
         and "Metrics body text." in chunk.text
         for chunk in chunks
     )
+
+
+def test_short_formula_and_label_fragments_are_not_headings(tmp_path) -> None:
+    """Fragments like "QK T", "A" or "BLEU" must not become sections."""
+
+    page = [
+        (72, 720, "3.2.1 Scaled Dot-Product Attention"),
+        (72, 700, "We call the operation softmax."),
+        (72, 680, "QK T"),
+        (72, 660, "The attention weights are normalized."),
+        (72, 640, "A"),
+        (72, 620, "BLEU"),
+        (72, 600, "More body text follows the labels."),
+    ]
+    document = _structure(tmp_path, build_pdf([page]))
+    titles = [section.title for section in document.sections]
+    assert "3.2.1 Scaled Dot-Product Attention" in titles
+    assert "QK T" not in titles
+    assert "A" not in titles
+    assert "BLEU" not in titles
+
+
+def test_long_all_caps_heading_is_still_detected(tmp_path) -> None:
+    page = [
+        (72, 720, "1 Introduction"),
+        (72, 700, "Body text of the introduction."),
+        (72, 680, "ACKNOWLEDGEMENTS"),
+        (72, 660, "Thanks to everyone."),
+    ]
+    document = _structure(tmp_path, build_pdf([page]))
+    titles = [section.title for section in document.sections]
+    assert "ACKNOWLEDGEMENTS" in titles

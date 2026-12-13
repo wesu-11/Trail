@@ -25,9 +25,10 @@ _LINE_TOP_TOLERANCE = 2.5
 _WORD_GAP = 20.0
 # pdfplumber breaks "words" on horizontal character gaps.  Its 3pt default
 # merges words in tightly kerned PDFs (e.g. Attention Is All You Need emits
-# ~2.5pt inter-word gaps), producing text like "Inthisworkwepropose".  2pt
-# keeps real intra-word kerning (0-1pt) together while recovering spaces.
-_X_TOLERANCE = 2.0
+# inter-word gaps of ~1.9-2.5pt), producing text like "Inthisworkwepropose".
+# 1.5pt keeps real intra-word kerning (0-1pt in that paper) together while
+# recovering the spaces.
+_X_TOLERANCE = 1.5
 
 
 def _group_words(words: list[dict], page_number: int) -> list[Line]:

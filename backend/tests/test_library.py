@@ -497,3 +497,38 @@ def test_insert_race_reuses_already_processed_paper(tmp_path, bundle, settings):
     finally:
         session_a.close()
         engine.dispose()
+
+
+def test_reprocessing_with_an_outdated_parser_version_replaces_the_document(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    document.parser_version = "old-parser"
+    paper.status = "failed"
+    db_session.commit()
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    # The stale document is not reused: a new one is created.
+    assert body["document_id"] != ready_paper["document_id"]
+
+    db_session.expire_all()
+    stored = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    assert stored.parser_version == bundle.ingestion.parser_version
+
+    stored_answer = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored_answer["verification_status"] == "failed"
+    assert "answer_stale" in stored_answer["warnings"]

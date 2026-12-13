@@ -712,3 +712,60 @@ def test_locate_quote_reports_the_matching_method():
     tolerant = locate_quote("themodelusesattention.", "model uses attention")
     assert tolerant is not None and tolerant[2] == "whitespace_tolerant_quote_match"
     assert locate_quote("nothing here.", "model uses attention") is None
+
+
+ATTENTION_FUNCTION_SPACED = (
+    "An attention function can be described as mapping a query and a set of "
+    "key-value pairs to an output"
+)
+ATTENTION_FUNCTION_CONCATENATED = (
+    "Anattentionfunctioncanbedescribedasmappingaqueryandasetofkey-valuepairstoanoutput"
+)
+
+
+def test_attention_function_passage_from_concatenated_text(validator):
+    source = make_chunk(text=ATTENTION_FUNCTION_CONCATENATED)
+    result = _claim(
+        validator,
+        source,
+        "Attention maps a query and key-value pairs to an output.",
+        ATTENTION_FUNCTION_SPACED,
+    )
+    assert result.verification_status == "verified"
+    citation = result.citations[0]
+    assert citation.verification_method == "whitespace_tolerant_quote_match"
+    # The stored quote is the exact (unspaced) source span.
+    assert citation.quote in source.text
+    assert " " not in citation.quote
+
+
+def test_particular_attention_passage_with_line_break_spacing(validator):
+    source = make_chunk(
+        text=(
+            'Wecallourparticularattention "Scaled Dot-Product Attention" '
+            "(Figure 2). The input consists of queries and keys"
+        )
+    )
+    result = _claim(
+        validator,
+        source,
+        "The authors call their mechanism Scaled Dot-Product Attention.",
+        'we call our particular attention "scaled dot-product attention"',
+    )
+    assert result.verification_status == "verified"
+    assert result.citations[0].verification_method == (
+        "whitespace_tolerant_quote_match"
+    )
+
+
+def test_tolerant_match_rejects_changed_content_in_the_same_passage(validator):
+    source = make_chunk(text=ATTENTION_FUNCTION_CONCATENATED)
+    result = _claim(
+        validator,
+        source,
+        "Attention maps a query and key-value pairs to a loss.",
+        "An attention function can be described as mapping a query and a set "
+        "of key-value pairs to a loss",
+    )
+    assert result.claims[0].reason == "quote_not_found"
+    assert result.verification_status == "insufficient"
