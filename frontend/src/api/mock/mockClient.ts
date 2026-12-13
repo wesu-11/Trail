@@ -488,7 +488,8 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
               document_id: record.document_id,
               status: 'extracted',
               page_count: pageCount,
-              content_hash: detUuid(`hash:${fixture.external_id}`).replace(/-/g, ''),
+              // The backend stores a SHA-256 hex digest (64 characters).
+              content_hash: detUuid(`hash:${fixture.external_id}`).replace(/-/g, '').repeat(2),
               parser_name: 'mock-pdf-parser',
               parser_version: '1.0.0',
               warnings: [],

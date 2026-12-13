@@ -2,7 +2,7 @@
  * Request/response types for the Trail backend contracts.
  *
  * The source of truth is the backend FastAPI OpenAPI schema (see
- * `contracts/backendSchemas.json`, snapshotted from `app.openapi()`); these
+ * `contracts/backendSchemas.ts`, snapshotted from `app.openapi()`); these
  * types mirror its component schemas field-for-field. Nothing else in the app
  * invents fields: `contract.test.ts` fails if these types and the mock
  * responses drift from the snapshot.

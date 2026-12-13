@@ -22,7 +22,7 @@ Other scripts:
 
 ## Mock vs. real backend
 
-The backend is developed separately, so the app ships with a **mock API client** that implements the contracts in `docs/architecture/system-design.md` §7 and the backend OpenAPI schema (shapes, status codes, error envelope, idempotent adds, 409-while-processing, 422-not-ready, insufficient-evidence answers). The backend schema snapshot lives in `src/api/contracts/backendSchemas.json`; `src/api/contract.test.ts` fails if the TypeScript types or mock responses drift from it.
+The backend is developed separately, so the app ships with a **mock API client** that implements the contracts in `docs/architecture/system-design.md` §7 and the backend OpenAPI schema (shapes, status codes, error envelope, idempotent adds, 409-while-processing, 422-not-ready, insufficient-evidence answers). The backend schema snapshot lives in `src/api/contracts/backendSchemas.ts`; `src/api/contract.test.ts` fails if the TypeScript types or mock responses drift from it.
 
 Switching modes:
 

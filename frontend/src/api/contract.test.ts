@@ -233,3 +233,52 @@ describe('backend OpenAPI contract: mock responses', () => {
     expectOnlySchemaKeys('ErrorDetail', envelope.error)
   })
 })
+
+describe('backend OpenAPI contract: wire formats and nesting', () => {
+  const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+  const isDateTime = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
+
+  it('returns date-only publication dates and date-time processing timestamps', async () => {
+    const api = fastClient()
+
+    const discovery = await api.discovery({ q: 'attention' })
+    const published = discovery.items.find((item) => item.published != null)?.published
+    expect(published).toBeDefined()
+    expect(isDate(published as string)).toBe(true)
+
+    const { paper_id } = await api.addLibraryPaper('1706.03762')
+    const detail = await api.getPaper(paper_id)
+    expect(isDate(detail.published_at as string)).toBe(true)
+    expect(isDateTime(detail.added_at as string)).toBe(true)
+    expect(isDateTime(detail.document?.extracted_at as string)).toBe(true)
+    // A ready paper has no in-flight processing timestamp.
+    expect(detail.processing_started_at).toBeNull()
+  })
+
+  it('nests document metadata and returns references on the detail response', async () => {
+    const api = fastClient()
+    const added = await api.addLibraryPaper('1706.03762')
+    const detail = await api.getPaper(added.paper_id)
+
+    expect(detail.document?.document_id).toBe(added.document_id)
+    expect(detail.document?.page_count).toBeGreaterThan(0)
+    expect(detail.document?.content_hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(detail.references).toBeInstanceOf(Array)
+    expect(detail.references?.length).toBeGreaterThan(0)
+
+    // Fields from the pre-contract paper detail shape must never reappear.
+    for (const legacy of [
+      'document_id',
+      'document_status',
+      'page_count',
+      'sections',
+      'references_count',
+      'processing_time_ms',
+      'url',
+      'published',
+    ]) {
+      expect(detail).not.toHaveProperty(legacy)
+    }
+  })
+})
