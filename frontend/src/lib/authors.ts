@@ -1,8 +1,7 @@
-import type { Author } from '../api/types'
-
-/** Flatten any documented author shape into a single display name. */
-export function normalizeAuthor(author: Author): string {
+/** Flatten any author value into a single display name. */
+export function normalizeAuthor(author: unknown): string {
   if (typeof author === 'string') return author.trim()
+  if (author === null || typeof author !== 'object') return ''
   const named = author as { name?: unknown; given?: unknown; family?: unknown }
   if (typeof named.name === 'string') return named.name.trim()
   return [named.given, named.family]
@@ -12,7 +11,7 @@ export function normalizeAuthor(author: Author): string {
 }
 
 /** Normalize a possibly-absent author list, dropping blanks and duplicates. */
-export function normalizeAuthors(authors: readonly Author[] | null | undefined): string[] {
+export function normalizeAuthors(authors: readonly unknown[] | null | undefined): string[] {
   if (!authors) return []
   const seen = new Set<string>()
   for (const author of authors) {

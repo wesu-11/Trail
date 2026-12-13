@@ -35,4 +35,15 @@ describe('normalizeAuthors', () => {
     expect(normalizeAuthors(null)).toEqual([])
     expect(normalizeAuthors([])).toEqual([])
   })
+
+  it('ignores null and non-object author values', () => {
+    expect(normalizeAuthor(null)).toBe('')
+    expect(normalizeAuthor(undefined)).toBe('')
+    expect(normalizeAuthor(42)).toBe('')
+    expect(normalizeAuthor({ given: null, family: 7 })).toBe('')
+    expect(normalizeAuthors([null, undefined, 42, { name: 'Ada' }, 'Grace'])).toEqual([
+      'Ada',
+      'Grace',
+    ])
+  })
 })

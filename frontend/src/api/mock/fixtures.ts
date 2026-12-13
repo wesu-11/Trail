@@ -6,7 +6,7 @@ import type { Reference } from '../types'
  * These are five well-known public arXiv papers, referenced by their real
  * arXiv IDs (the architecture docs require real identifiers, not invented
  * ones). Text is condensed/paraphrased mock content — enough to exercise
- * discovery, sections, references, in-paper search, and cited answers.
+ * discovery, abstract/details, references, in-paper search, and cited answers.
  */
 
 export interface ChunkFixture {

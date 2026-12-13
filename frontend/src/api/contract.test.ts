@@ -1,7 +1,7 @@
 /**
  * Contract tests against the backend OpenAPI schema.
  *
- * `contracts/backendSchemas.json` is a snapshot of
+ * `contracts/backendSchemas.ts` is a snapshot of
  * `app.openapi()['components']['schemas']` from the Trail backend FastAPI app
  * (branch `feature/backend`). It is the source of truth for this frontend:
  * regenerate it whenever the backend contract changes, from the backend repo:
@@ -11,15 +11,17 @@
  *   import json
  *   from app.main import create_app
  *   schemas = create_app().openapi()["components"]["schemas"]
- *   print(json.dumps(schemas, indent=2, sort_keys=True))
+ *   print("export const backendSchemas = " + json.dumps(schemas, indent=2) + " as const")
  *   PY
  *
- * The `expectTypeOf` assertions are compile-time and checked by `tsc -b`; the
+ * The `expectTypeOf` assertions are compile-time and checked by `tsc -b`: they
+ * derive TypeScript types from the schema (including optionality, nullability
+ * and value types), so drift in either direction fails the typecheck. The
  * runtime assertions validate real mock-client responses against the schema.
  */
 import Ajv from 'ajv'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import backendSchemas from './contracts/backendSchemas.json'
+import { backendSchemas } from './contracts/backendSchemas'
 import { ApiError } from './errors'
 import { createMockClient } from './mock/mockClient'
 import type {
@@ -30,17 +32,87 @@ import type {
   AskResponse,
   Citation,
   DiscoveryItem,
+  DiscoveryResponse,
   DocumentInfo,
   HealthResponse,
   LibraryItem,
+  LibraryResponse,
   PaperDetail,
   SearchRequest,
+  SearchResponse,
   SearchResult,
 } from './types'
 
-const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false })
+// ---------------------------------------------------------------------------
+// Type-level: derive TS types from the OpenAPI JSON Schema and compare.
+// ---------------------------------------------------------------------------
 
-type SchemaName = keyof typeof backendSchemas
+type Schemas = typeof backendSchemas
+type SchemaName = keyof Schemas
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {}
+
+type SimpleType<T> = T extends 'string'
+  ? string
+  : T extends 'integer' | 'number'
+    ? number
+    : T extends 'boolean'
+      ? boolean
+      : T extends 'null'
+        ? null
+        : unknown
+
+type RefToTs<Ref extends string, Root> = Ref extends `#/components/schemas/${infer Name}`
+  ? Name extends keyof Root
+    ? JsonSchemaToTs<Root[Name], Root>
+    : never
+  : never
+
+type ObjectFromProperties<Properties, Required extends string, Root> = Simplify<
+  {
+    -readonly [K in keyof Properties as K extends Required ? K : never]: JsonSchemaToTs<
+      Properties[K],
+      Root
+    >
+  } & {
+    -readonly [K in keyof Properties as K extends Required ? never : K]?: JsonSchemaToTs<
+      Properties[K],
+      Root
+    >
+  }
+>
+
+type JsonSchemaToTs<S, Root> = S extends { $ref: infer Ref extends string }
+  ? RefToTs<Ref, Root>
+  : S extends { anyOf: infer Any extends readonly unknown[] }
+    ? JsonSchemaToTs<Any[number], Root>
+    : S extends { enum: infer Values extends readonly unknown[] }
+      ? Values[number]
+      : S extends { type: 'array'; items: infer Items }
+        ? JsonSchemaToTs<Items, Root>[]
+        : S extends { type: 'object'; additionalProperties: infer Additional }
+          ? Record<string, JsonSchemaToTs<Additional, Root>>
+          : S extends { type: 'object'; properties: infer Properties }
+            ? ObjectFromProperties<
+                Properties,
+                S extends { required: infer Required extends readonly string[] }
+                  ? Required[number]
+                  : never,
+                Root
+              >
+            : S extends { type: readonly (infer Kind)[] }
+              ? SimpleType<Kind>
+              : S extends { type: infer Kind }
+                ? SimpleType<Kind>
+                : unknown
+
+type SchemaObject<Name extends SchemaName> = JsonSchemaToTs<Schemas[Name], Schemas>
+
+// ---------------------------------------------------------------------------
+// Runtime: validate mock responses against the same schema.
+// ---------------------------------------------------------------------------
+
+const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false })
 
 function validate(schemaName: SchemaName, value: unknown): void {
   const validator = ajv.compile({
@@ -52,7 +124,10 @@ function validate(schemaName: SchemaName, value: unknown): void {
 }
 
 function schemaProperties(schemaName: SchemaName): Record<string, unknown> {
-  return (backendSchemas[schemaName] as { properties: Record<string, unknown> }).properties
+  const schema = backendSchemas[schemaName] as unknown as {
+    properties?: Record<string, unknown>
+  }
+  return schema.properties ?? {}
 }
 
 /** Pydantic omits unknown fields; the frontend must not invent any either. */
@@ -69,47 +144,24 @@ function fastClient() {
 }
 
 describe('backend OpenAPI contract: TypeScript types', () => {
-  it('mirrors the schema property names exactly', () => {
-    expectTypeOf<keyof HealthResponse>().toEqualTypeOf<
-      keyof typeof backendSchemas.HealthResponse.properties
-    >()
-    expectTypeOf<keyof DiscoveryItem>().toEqualTypeOf<
-      keyof typeof backendSchemas.DiscoveryPaperOut.properties
-    >()
-    expectTypeOf<keyof AddPaperRequest>().toEqualTypeOf<
-      keyof typeof backendSchemas.AddPaperRequest.properties
-    >()
-    expectTypeOf<keyof AddPaperResponse>().toEqualTypeOf<
-      keyof typeof backendSchemas.AddPaperResponse.properties
-    >()
-    expectTypeOf<keyof LibraryItem>().toEqualTypeOf<
-      keyof typeof backendSchemas.PaperSummary.properties
-    >()
-    expectTypeOf<keyof DocumentInfo>().toEqualTypeOf<
-      keyof typeof backendSchemas.DocumentInfo.properties
-    >()
-    expectTypeOf<keyof PaperDetail>().toEqualTypeOf<
-      keyof typeof backendSchemas.PaperDetail.properties
-    >()
-    expectTypeOf<keyof SearchRequest>().toEqualTypeOf<
-      keyof typeof backendSchemas.SearchRequest.properties
-    >()
-    expectTypeOf<keyof SearchResult>().toEqualTypeOf<
-      keyof typeof backendSchemas.SearchResult.properties
-    >()
-    expectTypeOf<keyof AskRequest>().toEqualTypeOf<keyof typeof backendSchemas.AskRequest.properties>()
-    expectTypeOf<keyof Citation>().toEqualTypeOf<
-      keyof typeof backendSchemas.AskCitation.properties
-    >()
-    expectTypeOf<keyof AskResponse>().toEqualTypeOf<
-      keyof typeof backendSchemas.AskResponse.properties
-    >()
-    expectTypeOf<keyof ApiErrorEnvelope>().toEqualTypeOf<
-      keyof typeof backendSchemas.ErrorResponse.properties
-    >()
-    expectTypeOf<keyof ApiErrorEnvelope['error']>().toEqualTypeOf<
-      keyof typeof backendSchemas.ErrorDetail.properties
-    >()
+  it('mirrors the schema shape, including optionality and nullability', () => {
+    expectTypeOf<HealthResponse>().toEqualTypeOf<SchemaObject<'HealthResponse'>>()
+    expectTypeOf<DiscoveryItem>().toEqualTypeOf<SchemaObject<'DiscoveryPaperOut'>>()
+    expectTypeOf<DiscoveryResponse>().toEqualTypeOf<SchemaObject<'DiscoveryResponse'>>()
+    expectTypeOf<AddPaperRequest>().toEqualTypeOf<SchemaObject<'AddPaperRequest'>>()
+    expectTypeOf<AddPaperResponse>().toEqualTypeOf<SchemaObject<'AddPaperResponse'>>()
+    expectTypeOf<LibraryItem>().toEqualTypeOf<SchemaObject<'PaperSummary'>>()
+    expectTypeOf<LibraryResponse>().toEqualTypeOf<SchemaObject<'PaperListResponse'>>()
+    expectTypeOf<DocumentInfo>().toEqualTypeOf<SchemaObject<'DocumentInfo'>>()
+    expectTypeOf<PaperDetail>().toEqualTypeOf<SchemaObject<'PaperDetail'>>()
+    expectTypeOf<SearchRequest>().toEqualTypeOf<SchemaObject<'SearchRequest'>>()
+    expectTypeOf<SearchResult>().toEqualTypeOf<SchemaObject<'SearchResult'>>()
+    expectTypeOf<SearchResponse>().toEqualTypeOf<SchemaObject<'SearchResponse'>>()
+    expectTypeOf<AskRequest>().toEqualTypeOf<SchemaObject<'AskRequest'>>()
+    expectTypeOf<Citation>().toEqualTypeOf<SchemaObject<'AskCitation'>>()
+    expectTypeOf<AskResponse>().toEqualTypeOf<SchemaObject<'AskResponse'>>()
+    expectTypeOf<ApiErrorEnvelope>().toEqualTypeOf<SchemaObject<'ErrorResponse'>>()
+    expectTypeOf<ApiErrorEnvelope['error']>().toEqualTypeOf<SchemaObject<'ErrorDetail'>>()
   })
 })
 

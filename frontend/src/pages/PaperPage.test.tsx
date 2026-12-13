@@ -27,8 +27,9 @@ describe('PaperPage: overview', () => {
     expect(screen.getByText(/Ashish Vaswani/)).toBeInTheDocument()
     expect(screen.getByText('Ready')).toBeInTheDocument()
 
-    // Abstract
-    expect(screen.getByRole('heading', { name: 'Abstract' })).toBeInTheDocument()
+    // Abstract and details regions are wired through aria-labelledby.
+    expect(screen.getByRole('region', { name: 'Abstract' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Paper details' })).toBeInTheDocument()
     expect(screen.getByText(/the Transformer, based solely on attention/)).toBeInTheDocument()
 
     // Details (from the backend PaperDetail schema)
@@ -60,6 +61,36 @@ describe('PaperPage: overview', () => {
     expect(
       await screen.findByText('Ashish Vaswani, Noam Shazeer, Niki Parmar'),
     ).toBeInTheDocument()
+  })
+
+  it('shows each document extraction warning once', async () => {
+    const base = fastMock()
+    const { paper_id } = await base.addLibraryPaper('1706.03762')
+    const api = {
+      ...base,
+      getPaper: async (id: string) => {
+        const paper = await base.getPaper(id)
+        return {
+          ...paper,
+          document: paper.document
+            ? {
+                ...paper.document,
+                warnings: [
+                  'Missing text layer on page 2',
+                  'Missing text layer on page 2',
+                  'Low OCR confidence',
+                ],
+              }
+            : null,
+        }
+      },
+    }
+    renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
+
+    // aria-labelledby resolves to the rendered heading id.
+    expect(await screen.findByRole('region', { name: 'Extraction warnings' })).toBeInTheDocument()
+    expect(screen.getAllByText('Missing text layer on page 2')).toHaveLength(1)
+    expect(screen.getByText('Low OCR confidence')).toBeInTheDocument()
   })
 
   it('lists references in the References tab', async () => {

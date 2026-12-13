@@ -25,7 +25,8 @@ export interface ApiErrorEnvelope {
 // ---------------------------------------------------------------------------
 
 export interface HealthResponse {
-  status: string
+  /** Optional in the backend schema (defaults to "ok"). */
+  status?: string
   /** Component availability, populated by /health/rag. */
   services?: Record<string, string>
 }
@@ -43,31 +44,20 @@ export interface DiscoveryParams {
   offset?: number
 }
 
-/**
- * An author as the backend may return it: a plain display string, or a simple
- * object. `PaperDetail.authors` is typed `any[]` by the backend schema, so the
- * frontend accepts the shapes it knows how to display; `lib/authors.ts`
- * normalizes them. Discovery authors are always strings.
- */
-export type Author =
-  | string
-  | { name: string }
-  | { given?: string; family?: string }
-
 export interface DiscoveryItem {
   /** Normalized arXiv ID, e.g. "2401.00001". Not the internal database key. */
   external_id: string
   title: string
-  /** May be empty. */
-  authors: string[]
+  /** Optional in the backend schema (defaults to an empty list). */
+  authors?: string[]
   published?: string | null
   abstract?: string | null
   /** Required. */
   url: string
   /** Optional; may be null if arXiv does not provide one. */
   pdf_url?: string | null
-  /** Required, e.g. "arxiv". */
-  source: string
+  /** Optional in the backend schema (defaults to "arxiv"). */
+  source?: string
 }
 
 export interface DiscoveryResponse {
@@ -130,23 +120,13 @@ export interface LibraryResponse {
 // GET /api/v1/library/papers/{paper_id}
 // ---------------------------------------------------------------------------
 
-export interface ReferenceObject {
-  title?: string
-  authors?: string[] | string
-  year?: number | string
-  venue?: string
-  doi?: string
-  url?: string
-  raw?: string
-  [key: string]: unknown
-}
-
 /**
  * References are a list of arbitrary JSON values in the backend schema
  * (`list[Any]`); the documented ingestion output is "a list of strings or
- * simple objects", which is what the UI formats.
+ * simple objects", which `lib/format.ts` formats and anything else renders
+ * safely.
  */
-export type Reference = string | ReferenceObject
+export type Reference = unknown
 
 /** Nested document metadata returned by `GET /library/papers/{paper_id}`. */
 export interface DocumentInfo {
@@ -178,7 +158,8 @@ export interface PaperDetail {
   index_version: string
   // Paper metadata
   abstract?: string | null
-  authors?: Author[]
+  /** `list[Any]` in the backend schema; normalized for display by lib/authors.ts. */
+  authors?: unknown[]
   published_at?: string | null
   year?: number | null
   venue?: string | null
@@ -277,11 +258,11 @@ export interface AskResponse {
   /** Required; empty for insufficient answers. */
   citations: Citation[]
   warnings?: string[]
-  provider?: string
-  model?: string
-  prompt_version?: string
-  embedding_model?: string
-  index_version?: string
-  chunking_version?: string
-  latency_ms?: number
+  provider?: string | null
+  model?: string | null
+  prompt_version?: string | null
+  embedding_model?: string | null
+  index_version?: string | null
+  chunking_version?: string | null
+  latency_ms?: number | null
 }

@@ -38,8 +38,8 @@ export function LibraryPage() {
       <div className="space-y-3">
         <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
         <p className="text-sm leading-6 text-zinc-500">
-          Papers you have added and processed. Open one to read its sections and references, search
-          within it, or ask a cited question.
+          Papers you have added and processed. Open one to read its abstract, details and
+          references, search within it, or ask a cited question.
         </p>
       </div>
 

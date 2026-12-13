@@ -36,7 +36,7 @@ describe('mockClient: discovery', () => {
       url: 'https://arxiv.org/abs/1706.03762',
       pdf_url: 'https://arxiv.org/pdf/1706.03762',
     })
-    expect(items[0].authors.length).toBeGreaterThan(0)
+    expect(items[0].authors?.length).toBeGreaterThan(0)
     expect(items[0].abstract).toBeTruthy()
   })
 
@@ -112,7 +112,7 @@ describe('mockClient: discovery', () => {
 
 describe('mockClient: add and library', () => {
   it('rejects an empty external_id with 400', async () => {
-    await expectApiError(fastClient().addLibraryPaper('  '), 400, 'invalid_request')
+    await expectApiError(fastClient().addLibraryPaper('  '), 400, 'invalid_external_id')
   })
 
   it('404s for an unknown arXiv id', async () => {
@@ -226,7 +226,7 @@ describe('mockClient: search', () => {
   it('rejects an empty query with 400', async () => {
     const api = fastClient()
     const { paper_id } = await api.addLibraryPaper('1706.03762')
-    await expectApiError(api.searchPaper({ paper_id, query: ' ' }), 400, 'invalid_query')
+    await expectApiError(api.searchPaper({ paper_id, query: ' ' }), 400, 'invalid_request')
   })
 
   it('404s for an unknown paper and 422s when not ready', async () => {

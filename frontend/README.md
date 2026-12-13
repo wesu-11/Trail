@@ -1,6 +1,6 @@
 # Trail Frontend
 
-React + TypeScript + Vite single-page client for [Trail](../README.md): arXiv discovery, a personal paper library, paper details (abstract, sections, references), in-paper search, and single-paper Q&A with clickable citations.
+React + TypeScript + Vite single-page client for [Trail](../README.md): arXiv discovery, a personal paper library, paper details (abstract, document metadata, references), in-paper search, and single-paper Q&A with clickable citations.
 
 ## Quick start
 
@@ -59,7 +59,7 @@ The mock client is deterministic. Useful things to try:
 src/
 ├── api/            # Contract types, errors, TrailApi interface, http/mock clients, mode switch
 ├── components/     # Layout, shared state blocks (error/empty/skeleton), AnswerView (citations)
-│   └── paper/      # Overview (abstract/sections), References, Search, Ask panels
+│   └── paper/      # Overview (abstract/details), References, Search, Ask panels
 ├── lib/            # Styles, query client, formatting helpers
 ├── pages/          # Discover, Library, Paper detail, 404
 ├── routes.tsx      # Route table

@@ -371,7 +371,7 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
     async addLibraryPaper(externalId): Promise<AddPaperResponse> {
       const trimmed = externalId.trim()
       if (!trimmed) {
-        throw new ApiError(400, 'invalid_request', 'external_id must be a non-empty string.')
+        throw new ApiError(400, 'invalid_external_id', 'external_id must be a non-empty string.')
       }
       await sleep(10)
       const fixture = findByExternalId(trimmed)
@@ -523,7 +523,7 @@ export function createMockClient(options: MockClientOptions = {}): TrailApi {
       await sleep(latency.search)
       const query = request.query.trim()
       if (!query) {
-        throw new ApiError(400, 'invalid_query', 'Search query must be a non-empty string.')
+        throw new ApiError(400, 'invalid_request', 'Search query must be a non-empty string.')
       }
       const record = requireReady(request.paper_id)
       const fixture = record.fixture

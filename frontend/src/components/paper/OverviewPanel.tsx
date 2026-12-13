@@ -12,8 +12,12 @@ function MetaItem({ label, value }: { label: string; value: string | number | nu
   )
 }
 
-function GroupHeading({ children }: { children: string }) {
-  return <h2 className={eyebrow}>{children}</h2>
+function GroupHeading({ id, children }: { id: string; children: string }) {
+  return (
+    <h2 id={id} className={eyebrow}>
+      {children}
+    </h2>
+  )
 }
 
 function formatDateTime(value: string | null | undefined): string | null {
@@ -37,7 +41,7 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
   return (
     <div className="space-y-10">
       <section aria-labelledby="abstract-heading">
-        <GroupHeading>Abstract</GroupHeading>
+        <GroupHeading id="abstract-heading">Abstract</GroupHeading>
         {paper.abstract ? (
           <p className="mt-3 max-w-3xl text-[15px] leading-7 text-zinc-300">{paper.abstract}</p>
         ) : (
@@ -46,7 +50,7 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
       </section>
 
       <section aria-labelledby="details-heading" className="border-t border-zinc-900 pt-8">
-        <GroupHeading>Paper details</GroupHeading>
+        <GroupHeading id="details-heading">Paper details</GroupHeading>
         <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
           <MetaItem label="arXiv id" value={paper.external_id} />
           <MetaItem label="Published" value={paper.published_at ?? null} />
@@ -88,9 +92,9 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
 
       {document?.warnings && document.warnings.length > 0 && (
         <section aria-labelledby="warnings-heading" className="border-t border-zinc-900 pt-8">
-          <GroupHeading>Extraction warnings</GroupHeading>
+          <GroupHeading id="warnings-heading">Extraction warnings</GroupHeading>
           <ul className="mt-3 max-w-3xl space-y-1.5 text-sm leading-6 text-amber-200/70">
-            {document.warnings.map((warning) => (
+            {[...new Set(document.warnings)].map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>

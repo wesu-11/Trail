@@ -1,4 +1,7 @@
-{
+// Generated from the Trail backend OpenAPI schema
+// (app.openapi()["components"]["schemas"]). Do not edit by hand;
+// see src/api/contract.test.ts for how to regenerate it.
+export const backendSchemas = {
   "AddPaperRequest": {
     "properties": {
       "external_id": {
@@ -988,4 +991,4 @@
     "title": "ValidationError",
     "type": "object"
   }
-}
+} as const
