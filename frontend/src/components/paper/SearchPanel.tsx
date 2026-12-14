@@ -66,7 +66,7 @@ export function SearchPanel({ paperId }: { paperId: string }) {
       </form>
 
       {state.phase === 'loading' && (
-        <p className="text-sm text-zinc-500" role="status">
+        <p className="text-[15px] text-zinc-500" role="status">
           Searching… <ElapsedTimer startedAt={state.startedAt} />
         </p>
       )}
@@ -91,14 +91,14 @@ export function SearchPanel({ paperId }: { paperId: string }) {
 
       {state.phase === 'done' && state.response.results.length > 0 && (
         <div className="space-y-3">
-          <p className="text-xs text-zinc-600">
+          <p className="text-[13px] text-zinc-600">
             {state.response.results.length} passage
             {state.response.results.length === 1 ? '' : 's'} found
           </p>
           <ul className="divide-y divide-zinc-900">
             {state.response.results.map((result) => (
               <li key={result.chunk_id} className="py-4 first:pt-0">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600">
                   <span className="font-mono text-zinc-500">score {formatScore(result.score)}</span>
                   <span className="text-zinc-500">{result.section_path ?? 'Section unavailable'}</span>
                   {result.page_start != null && (
@@ -110,7 +110,7 @@ export function SearchPanel({ paperId }: { paperId: string }) {
                     </span>
                   )}
                 </div>
-                <p className="mt-2 text-sm leading-6 text-zinc-300">{result.text}</p>
+                <p className="mt-2 text-[15px] leading-6 text-zinc-300">{result.text}</p>
               </li>
             ))}
           </ul>

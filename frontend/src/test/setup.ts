@@ -4,7 +4,6 @@ import { afterEach, vi } from 'vitest'
 
 afterEach(() => {
   cleanup()
-  localStorage.clear()
 })
 
 // jsdom does not implement scrollIntoView; citations scroll to evidence cards.

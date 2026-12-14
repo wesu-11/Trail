@@ -3,7 +3,6 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { addLibraryPaperWithRetry } from '../api/addPaper'
 import { useApi } from '../api/context'
-import { useApiMode } from '../api/mode'
 import type { AddPaperResponse, DiscoveryItem } from '../api/types'
 import { DiscoverSkeleton } from '../components/Skeleton'
 import { ElapsedTimer } from '../components/ElapsedTimer'
@@ -40,7 +39,7 @@ function AddControl({
     return (
       <button
         type="button"
-        className="text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
+        className="text-[13px] font-medium text-zinc-400 transition-colors hover:text-zinc-100"
         onClick={() => onAdd(item)}
       >
         Add to library
@@ -50,7 +49,7 @@ function AddControl({
 
   if (state.phase === 'processing') {
     return (
-      <div className="flex items-center gap-2 text-xs text-amber-200/90" role="status">
+      <div className="flex items-center gap-2 text-[13px] text-amber-200/80" role="status">
         <Spinner className="h-3.5 w-3.5 text-amber-300/80" />
         <span>
           Processing… <ElapsedTimer startedAt={state.startedAt} />
@@ -72,12 +71,12 @@ function AddControl({
   if (result.status === 'failed') {
     return (
       <div className="space-y-2 text-right">
-        <p className="text-xs text-red-300/90">
+        <p className="text-[13px] text-red-300/80">
           Processing failed{result.error ? ` — ${result.error}` : ''}
         </p>
         <button
           type="button"
-          className="text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
+          className="text-[13px] font-medium text-zinc-400 transition-colors hover:text-zinc-100"
           onClick={() => onAdd(item)}
         >
           Retry processing
@@ -88,14 +87,14 @@ function AddControl({
 
   return (
     <div className="flex flex-col items-end gap-1 text-right" role="status">
-      <p className="text-xs text-emerald-300/90">
+      <p className="text-[13px] text-emerald-300/70">
         In library · {result.chunk_count ?? 0} chunks · {result.references_count ?? 0} refs
         {result.processing_time_ms != null && <> · {formatProcessingTime(result.processing_time_ms)}</>}
         {result.reused && <> · already processed</>}
       </p>
       <Link
         to={`/library/${result.paper_id}`}
-        className="text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
+        className="text-[13px] font-medium text-zinc-400 transition-colors hover:text-zinc-100"
       >
         Open paper →
       </Link>
@@ -105,14 +104,13 @@ function AddControl({
 
 export function DiscoverPage() {
   const api = useApi()
-  const mode = useApiMode()
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState('')
   const [submitted, setSubmitted] = useState<string | null>(null)
   const [addStates, setAddStates] = useState<Record<string, AddCardState>>({})
 
   const discovery = useInfiniteQuery({
-    queryKey: ['discovery', mode, submitted],
+    queryKey: ['discovery', submitted],
     enabled: submitted !== null,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
@@ -171,7 +169,7 @@ export function DiscoverPage() {
           <h1 className="text-2xl font-medium tracking-tight text-zinc-100 sm:text-[1.75rem]">
             Discover research papers
           </h1>
-          <p className="text-sm leading-6 text-zinc-500">
+          <p className="text-[15px] leading-6 text-zinc-500">
             Search arXiv by topic, inspect the metadata, then add a paper to your library. Trail
             processes it locally so you can search within it and ask cited questions.
           </p>
@@ -201,7 +199,7 @@ export function DiscoverPage() {
               <button
                 key={suggestion}
                 type="button"
-                className="text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
+                className="text-[13px] text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
                 onClick={() => runSearch(suggestion)}
               >
                 {suggestion}
@@ -230,13 +228,11 @@ export function DiscoverPage() {
       {items.length > 0 && (
         <div className="max-w-3xl space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-[13px] text-zinc-500">
               {items.length} result{items.length === 1 ? '' : 's'} for “{submitted}”
             </p>
-            <p className="text-[11px] text-zinc-600">
-              {mode === 'mock'
-                ? 'Demo corpus · local mock data, not live arXiv results'
-                : 'Live arXiv results via the Trail API'}
+            <p className="text-xs text-zinc-600">
+              Live arXiv results via the Trail API
             </p>
           </div>
 
@@ -259,7 +255,7 @@ export function DiscoverPage() {
                         {item.title}
                       </span>
                     )}
-                    <p className="mt-1 text-xs text-zinc-500">
+                    <p className="mt-1 text-[13px] text-zinc-500">
                       {(() => {
                         const authors = normalizeAuthors(item.authors)
                         return authors.length > 3
@@ -270,7 +266,7 @@ export function DiscoverPage() {
                       <span className="text-zinc-600"> · arXiv:{item.external_id}</span>
                     </p>
                     {item.abstract && (
-                      <p className="mt-2 line-clamp-2 text-sm leading-6 text-zinc-500">
+                      <p className="mt-2 line-clamp-2 text-[15px] leading-6 text-zinc-500">
                         {item.abstract}
                       </p>
                     )}

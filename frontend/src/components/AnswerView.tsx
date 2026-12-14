@@ -24,15 +24,17 @@ function renderAnswerText(answer: string): ReactNode {
 
 function VerificationState({ status }: { status: AskResponse['verification_status'] }) {
   const map: Record<string, { label: string; className: string }> = {
-    verified: { label: 'Verified answer', className: 'text-emerald-300/90' },
-    partial: { label: 'Partial — verified evidence only', className: 'text-amber-300/90' },
-    failed: { label: 'Verification failed', className: 'text-red-300/90' },
-    insufficient: { label: 'Insufficient evidence', className: 'text-amber-300/90' },
+    verified: { label: 'Verified answer', className: 'text-emerald-200/70' },
+    partial: { label: 'Partial — verified evidence only', className: 'text-amber-200/70' },
+    failed: { label: 'Verification failed', className: 'text-red-300/70' },
+    insufficient: { label: 'Insufficient evidence', className: 'text-amber-200/70' },
   }
   const entry = map[status] ?? { label: status, className: 'text-zinc-400' }
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${entry.className}`}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+    <span
+      className={`inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide ${entry.className}`}
+    >
+      <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
       {entry.label}
     </span>
   )
@@ -52,7 +54,7 @@ function RunDetails({ response }: { response: AskResponse }) {
   const present = rows.filter(([, value]) => value)
   if (present.length === 0) return null
   return (
-    <details className="text-xs text-zinc-600">
+    <details className="text-[13px] text-zinc-600">
       <summary className="cursor-pointer select-none text-zinc-600 hover:text-zinc-400">
         Run details
       </summary>
@@ -100,8 +102,8 @@ export function AnswerView({
           <div className="flex items-center gap-2">
             <VerificationState status="insufficient" />
           </div>
-          <p className="mt-2 text-sm leading-6 text-amber-100/80">{response.answer}</p>
-          <p className="mt-1.5 text-xs leading-5 text-amber-400/60">
+          <p className="mt-2 text-[15px] leading-6 text-amber-100/80">{response.answer}</p>
+          <p className="mt-1.5 text-[13px] leading-5 text-amber-400/60">
             Trail only answers from passages retrieved inside this paper, and shows no citations it
             could not verify. Try rephrasing the question.
           </p>
@@ -116,14 +118,14 @@ export function AnswerView({
       <div className="flex flex-wrap items-center gap-3">
         <VerificationState status={response.verification_status} />
         {response.latency_ms != null && (
-          <span className="text-xs text-zinc-600">{(response.latency_ms / 1000).toFixed(1)}s</span>
+          <span className="text-[13px] text-zinc-600">{(response.latency_ms / 1000).toFixed(1)}s</span>
         )}
       </div>
 
       {response.warnings && response.warnings.length > 0 && (
         <div className="border-l-2 border-amber-500/40 bg-amber-950/10 px-4 py-2.5" role="status">
-          <p className="text-xs font-medium text-amber-300/80">Warnings</p>
-          <ul className="mt-1 space-y-0.5 text-xs text-amber-200/60">
+          <p className="text-[13px] font-medium text-amber-300/80">Warnings</p>
+          <ul className="mt-1 space-y-0.5 text-[13px] text-amber-200/60">
             {response.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
@@ -143,7 +145,7 @@ export function AnswerView({
           parsed out of the answer text. */}
       {citations.length > 0 && (
         <nav aria-label="Citation sources" className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-zinc-600">Sources</span>
+          <span className="mr-1 text-[13px] text-zinc-600">Sources</span>
           {citations.map((citation, index) => {
             const n = index + 1
             return (
@@ -152,7 +154,7 @@ export function AnswerView({
                 type="button"
                 onClick={() => goToCitation(n)}
                 aria-label={`Go to source ${n}`}
-                className={`rounded px-1.5 py-0.5 text-xs font-medium transition-colors ${
+                className={`rounded px-1.5 py-0.5 text-[13px] font-medium transition-colors ${
                   active === n
                     ? 'bg-indigo-400/20 text-indigo-300'
                     : 'text-zinc-500 hover:bg-zinc-900 hover:text-zinc-300'
@@ -186,23 +188,23 @@ export function AnswerView({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-xs font-medium ${
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-[13px] font-medium ${
                         isActive ? 'bg-indigo-400/20 text-indigo-300' : 'text-zinc-500'
                       }`}
                     >
                       {n}
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400/70">
-                      <span className="h-1 w-1 rounded-full bg-emerald-400/70" />
+                    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300/60">
+                      <span className="h-1 w-1 rounded-full bg-emerald-300/60" aria-hidden="true" />
                       {citation.support_status}
                     </span>
                   </div>
 
-                  <blockquote className="mt-2 border-l border-indigo-400/30 pl-3 text-sm leading-6 text-zinc-300">
+                  <blockquote className="mt-2 border-l border-indigo-400/30 pl-3 text-[15px] leading-6 text-zinc-300">
                     “{citation.quote}”
                   </blockquote>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-3 text-[11px] text-zinc-600">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-3 text-xs text-zinc-600">
                     <span className="max-w-full truncate text-zinc-500" title={citation.title}>
                       {citation.title}
                     </span>

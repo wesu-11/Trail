@@ -6,8 +6,8 @@ function MetaItem({ label, value }: { label: string; value: string | number | nu
   if (value == null || value === '') return null
   return (
     <div>
-      <dt className="text-[11px] uppercase tracking-[0.1em] text-zinc-600">{label}</dt>
-      <dd className="mt-1 text-sm text-zinc-400">{value}</dd>
+      <dt className="text-xs uppercase tracking-[0.1em] text-zinc-600">{label}</dt>
+      <dd className="mt-1 text-[15px] text-zinc-400">{value}</dd>
     </div>
   )
 }
@@ -45,7 +45,7 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
         {paper.abstract ? (
           <p className="mt-3 max-w-3xl text-[15px] leading-7 text-zinc-300">{paper.abstract}</p>
         ) : (
-          <p className="mt-3 text-sm text-zinc-500">No abstract was extracted for this paper.</p>
+          <p className="mt-3 text-[15px] text-zinc-500">No abstract was extracted for this paper.</p>
         )}
       </section>
 
@@ -65,7 +65,7 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
           <MetaItem label="Added" value={formatDateTime(paper.added_at)} />
         </dl>
         {(absUrl || pdfUrl) && (
-          <div className="mt-5 flex flex-wrap gap-5 border-t border-zinc-900 pt-4 text-xs">
+          <div className="mt-5 flex flex-wrap gap-5 border-t border-zinc-900 pt-4 text-[13px]">
             {absUrl && (
               <a
                 href={absUrl}
@@ -93,7 +93,7 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
       {document?.warnings && document.warnings.length > 0 && (
         <section aria-labelledby="warnings-heading" className="border-t border-zinc-900 pt-8">
           <GroupHeading id="warnings-heading">Extraction warnings</GroupHeading>
-          <ul className="mt-3 max-w-3xl space-y-1.5 text-sm leading-6 text-amber-200/70">
+          <ul className="mt-3 max-w-3xl space-y-1.5 text-[15px] leading-6 text-amber-200/70">
             {[...new Set(document.warnings)].map((warning) => (
               <li key={warning}>{warning}</li>
             ))}

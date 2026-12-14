@@ -37,7 +37,7 @@ export function LibraryPage() {
     <div className="max-w-3xl space-y-8">
       <div className="space-y-3">
         <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
-        <p className="text-sm leading-6 text-zinc-500">
+        <p className="text-[15px] leading-6 text-zinc-500">
           Papers you have added and processed. Open one to read its abstract, details and
           references, search within it, or ask a cited question.
         </p>
@@ -65,7 +65,7 @@ export function LibraryPage() {
                   <p className="text-[15px] font-medium leading-snug text-zinc-200 transition-colors group-hover:text-zinc-50">
                     {item.title}
                   </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-zinc-600">
                     {item.status === 'ready' && (
                       <>
                         <span>{item.chunk_count ?? 0} chunks</span>

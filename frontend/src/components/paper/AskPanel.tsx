@@ -46,7 +46,7 @@ export function AskPanel({ paperId, paperUrl }: { paperId: string; paperUrl?: st
   return (
     <div className="max-w-3xl space-y-6">
       <form onSubmit={handleSubmit} className="space-y-2.5">
-        <label htmlFor="ask-question" className="text-sm font-medium text-zinc-300">
+        <label htmlFor="ask-question" className="text-[15px] font-medium text-zinc-300">
           Ask a question about this paper
         </label>
         <textarea
@@ -88,12 +88,12 @@ export function AskPanel({ paperId, paperUrl }: { paperId: string; paperUrl?: st
             description="Trail retrieves the relevant passages, answers from them only, and links every claim to its quoted source."
           />
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-            <span className="text-xs text-zinc-600">Try</span>
+            <span className="text-[13px] text-zinc-600">Try</span>
             {SUGGESTED_QUESTIONS.map((suggestion) => (
               <button
                 key={suggestion}
                 type="button"
-                className="text-xs text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
+                className="text-[13px] text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
                 onClick={() => void submit(suggestion)}
               >
                 {suggestion}
@@ -105,14 +105,14 @@ export function AskPanel({ paperId, paperUrl }: { paperId: string; paperUrl?: st
 
       {state.phase === 'loading' && (
         <div className="border-t border-zinc-900 py-6" role="status">
-          <div className="flex items-center gap-2 text-sm text-zinc-400">
+          <div className="flex items-center gap-2 text-[15px] text-zinc-400">
             <Spinner className="h-4 w-4 text-indigo-300/80" />
             <span>
               Retrieving passages and generating an answer…{' '}
               <ElapsedTimer startedAt={state.startedAt} className="text-zinc-600" />
             </span>
           </div>
-          <p className="mt-1.5 text-xs text-zinc-600">
+          <p className="mt-1.5 text-[13px] text-zinc-600">
             Answers are not streamed — this usually takes a few seconds.
           </p>
         </div>

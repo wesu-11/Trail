@@ -1,5 +1,5 @@
-import type { TrailApi } from '../client'
-import { ApiError } from '../errors'
+import type { TrailApi } from '../api/client'
+import { ApiError } from '../api/errors'
 import type {
   AddPaperResponse,
   AskResponse,
@@ -10,17 +10,16 @@ import type {
   PaperDetail,
   PaperStatus,
   SearchResult,
-} from '../types'
+} from '../api/types'
 import { CORPUS_PAPERS, FIXTURE_PAPERS, type ChunkFixture, type CorpusPaper, type PaperFixture } from './fixtures'
 
 /**
- * In-memory implementation of TrailApi used while the backend is built
- * separately. It follows the documented contracts: success shapes, error
- * envelope (`{error: {code, message, details}}`), status codes, idempotent
- * adds, 409 while processing, 422 when not ready, and insufficient-evidence
- * answers with an empty citation list.
+ * In-memory test double for TrailApi. It follows the documented contracts:
+ * success shapes, error envelope (`{error: {code, message, details}}`), status
+ * codes, idempotent adds, 409 while processing, 422 when not ready, and
+ * insufficient-evidence answers with an empty citation list.
  *
- * Demo triggers (deterministic, documented here for reviewers):
+ * Deterministic triggers (documented here for test authors):
  * - question contains "table", "figure", "equation", or "weather" → insufficient
  * - question contains "caveat" or "partial" → verification_status "partial"
  * - question contains "outage" → 502 provider_unavailable
@@ -28,7 +27,7 @@ import { CORPUS_PAPERS, FIXTURE_PAPERS, type ChunkFixture, type CorpusPaper, typ
  * - fixture `1409.0473` fails its first add, then succeeds on retry
  */
 
-export interface MockLatency {
+export interface FakeLatency {
   health: number
   discovery: number
   add: number
@@ -38,13 +37,13 @@ export interface MockLatency {
   ask: number
 }
 
-export interface MockClientOptions {
+export interface FakeApiOptions {
   /** Per-endpoint simulated latency in ms; tests pass 0. */
-  latency?: Partial<MockLatency>
+  latency?: Partial<FakeLatency>
   fixtures?: PaperFixture[]
 }
 
-const DEFAULT_LATENCY: MockLatency = {
+const DEFAULT_LATENCY: FakeLatency = {
   health: 50,
   discovery: 350,
   add: 1800,
@@ -233,12 +232,12 @@ function deriveDocument(corpus: CorpusPaper): PaperFixture {
   return { ...fixture, references: [], chunks }
 }
 
-export function createMockClient(options: MockClientOptions = {}): TrailApi {
+export function createFakeApi(options: FakeApiOptions = {}): TrailApi {
   const fixtures: PaperFixture[] = options.fixtures ?? [
     ...FIXTURE_PAPERS,
     ...CORPUS_PAPERS.map(deriveDocument),
   ]
-  const latency: MockLatency = { ...DEFAULT_LATENCY, ...options.latency }
+  const latency: FakeLatency = { ...DEFAULT_LATENCY, ...options.latency }
 
   /** external_id → record (every library row, any status). */
   const records = new Map<string, LibraryRecord>()

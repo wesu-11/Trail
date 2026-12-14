@@ -1,7 +1,7 @@
-import type { Reference } from '../types'
+import type { Reference } from '../api/types'
 
 /**
- * Fixture data for the mock API client.
+ * Fixture data for the fake API used by tests.
  *
  * These are five well-known public arXiv papers, referenced by their real
  * arXiv IDs (the architecture docs require real identifiers, not invented
