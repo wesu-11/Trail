@@ -57,8 +57,25 @@ class UnavailableContextBuilder:
 
 
 class UnavailableGenerator:
+    """Generator placeholder that fails clearly instead of faking an answer.
+
+    ``reason``/``details`` let a composition root say *why* generation is
+    unavailable (e.g. ``GEMINI_API_KEY`` is not set) without ever including a
+    secret value.  ``service_availability`` identifies this type as
+    ``"unavailable"`` so ``/health/rag`` reports degraded readiness.
+    """
+
     provider_name = "unavailable"
     model_name = "unavailable"
+
+    def __init__(
+        self,
+        reason: str | None = None,
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        self.reason = reason
+        self.details = dict(details or {})
 
     def generate_structured(
         self,
@@ -68,6 +85,11 @@ class UnavailableGenerator:
         temperature: float = 0.1,
         max_tokens: int | None = None,
     ) -> dict[str, Any]:
+        if self.reason:
+            raise ServiceUnavailableError(
+                self.reason,
+                details={"component": "generator", **self.details},
+            )
         raise _unavailable("generator")
 
 

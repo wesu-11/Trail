@@ -136,12 +136,15 @@ def test_gemini_requires_api_key():
     assert excinfo.value.code == "provider_not_configured"
 
 
-def test_gemini_from_settings_reads_environment(monkeypatch):
-    monkeypatch.setenv(GEMINI_API_KEY_ENV, "env-key")
+def test_gemini_from_settings_reads_settings_not_environment(monkeypatch):
+    # Even with a different value in the process environment, the provider
+    # must use the key carried by backend settings -- generation never reads
+    # os.environ directly.
+    monkeypatch.setenv(GEMINI_API_KEY_ENV, "environment-key-must-be-ignored")
     provider = GeminiLLMProvider.from_settings(
-        type("S", (), {"llm_model": "gemini-x"})()
+        SimpleNamespace(llm_model="gemini-x", gemini_api_key="settings-key")
     )
-    assert provider.api_key == "env-key"
+    assert provider.api_key == "settings-key"
     assert provider.model_name == "gemini-x"
 
 
@@ -282,17 +285,19 @@ def test_request_path_has_no_double_models_prefix():
     assert seen[0].url.path == "/v1beta/models/gemini-test:generateContent"
 
 
-def test_from_settings_uses_and_normalizes_configured_model(monkeypatch):
-    monkeypatch.setenv(GEMINI_API_KEY_ENV, "env-key")
+def test_from_settings_uses_and_normalizes_configured_model():
     provider = GeminiLLMProvider.from_settings(
-        SimpleNamespace(llm_model="models/gemini-3.5-flash-lite")
+        SimpleNamespace(
+            llm_model="models/gemini-3.5-flash-lite", gemini_api_key="settings-key"
+        )
     )
     assert provider.model_name == "gemini-3.5-flash-lite"
 
 
-def test_from_settings_defaults_when_model_is_empty(monkeypatch):
-    monkeypatch.setenv(GEMINI_API_KEY_ENV, "env-key")
-    provider = GeminiLLMProvider.from_settings(SimpleNamespace(llm_model=""))
+def test_from_settings_defaults_when_model_is_empty():
+    provider = GeminiLLMProvider.from_settings(
+        SimpleNamespace(llm_model="", gemini_api_key="settings-key")
+    )
     assert provider.model_name == DEFAULT_MODEL
 
 

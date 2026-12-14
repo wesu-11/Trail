@@ -11,7 +11,6 @@ backend keep owning the request flow and persistence.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -35,19 +34,52 @@ SessionFactory = Callable[[], Session]
 
 
 def build_generator(settings: Any):
-    provider = str(getattr(settings, "llm_provider", "gemini")).strip().lower()
+    """Build the generator from backend *settings* only.
+
+    ``gemini`` + a configured ``gemini_api_key`` -> ``GeminiLLMProvider``.
+    ``gemini`` without a key -> ``UnavailableGenerator`` (clear 503/degraded
+    readiness, never a silent mock fallback).  ``mock`` is honored only when
+    explicitly selected via ``LLM_PROVIDER=mock`` (test/dev injection), and
+    callers/tests can still inject any fake via ``build_services(generator=...)``.
+    The key is read from settings, never from the process environment, and never logged.
+    """
+
+    provider = (
+        str(getattr(settings, "llm_provider", "gemini") or "gemini").strip().lower()
+    )
     if provider == "mock":
         return MockLLMProvider()
     if provider == "gemini":
-        if os.environ.get(GEMINI_API_KEY_ENV, "").strip():
+        try:
             return GeminiLLMProvider.from_settings(settings)
-        logger.warning(
-            "Gemini is selected but %s is not set; generation is unavailable.",
-            GEMINI_API_KEY_ENV,
-        )
+        except Exception as exc:  # noqa: BLE001 - missing key must degrade, not crash boot
+            from app.interfaces import GenerationError
+
+            if not isinstance(exc, GenerationError):
+                raise
+            logger.warning(
+                "Gemini generation is unavailable (%s); %s is not configured "
+                "in backend settings.",
+                exc.code,
+                GEMINI_API_KEY_ENV,
+            )
+            from app.providers import UnavailableGenerator
+
+            return UnavailableGenerator(
+                "Gemini generation is unavailable: GEMINI_API_KEY is not set "
+                "in backend settings.",
+                details={
+                    "provider": "gemini",
+                    "missing": GEMINI_API_KEY_ENV,
+                    "code": "provider_not_configured",
+                },
+            )
     from app.providers import UnavailableGenerator
 
-    return UnavailableGenerator()
+    return UnavailableGenerator(
+        f"LLM provider {provider!r} is not supported.",
+        details={"provider": provider, "code": "provider_not_configured"},
+    )
 
 
 def build_services(
