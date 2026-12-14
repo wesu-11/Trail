@@ -12,6 +12,7 @@ from app.config import Settings
 from app.errors import (
     AnswerNotFoundError,
     AppError,
+    UnprocessableError,
     UpstreamError,
     UpstreamTimeoutError,
 )
@@ -30,6 +31,17 @@ from app.services.search_service import assert_paper_searchable
 INSUFFICIENT_MESSAGE = (
     "The paper does not contain enough evidence to answer this question."
 )
+
+
+def _unique_occurrence(text: str, quote: str) -> int | None:
+    """Offset of ``quote`` in ``text`` iff it occurs exactly once (overlaps count)."""
+
+    if not quote:
+        return None
+    first = text.find(quote)
+    if first < 0 or text.find(quote, first + 1) >= 0:
+        return None
+    return first
 
 
 class QAService:
@@ -199,6 +211,8 @@ class QAService:
         return int((time.perf_counter() - started) * 1000)
 
     def _upstream_error(self, exc: PipelineError) -> AppError:
+        if exc.code == "index_incompatible":
+            return UnprocessableError(exc.message, code=exc.code, details=exc.details)
         if "timeout" in exc.code.lower():
             return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
         return UpstreamError(exc.message, code=exc.code, details=exc.details)
@@ -228,7 +242,12 @@ class QAService:
             validation.insufficient_evidence
             or validation.verification_status == "insufficient"
         ):
-            if validation.claims or validation.citations:
+            # Rejected claims are recorded for diagnostics; only a *verified*
+            # claim (or citation) contradicts an insufficient status.
+            if (
+                any(claim.verified for claim in validation.claims)
+                or validation.citations
+            ):
                 warnings.append("inconsistent_insufficient_evidence")
             return ValidationResult(
                 answer_text=INSUFFICIENT_MESSAGE,
@@ -295,8 +314,11 @@ class QAService:
         status = (
             "verified" if len(accepted_claims) == len(validation.claims) else "partial"
         )
+        # Rebuild from the accepted claims: the validator's prose is never
+        # trusted beyond the claims that were actually verified.
+        answer_text = " ".join(claim.text for claim in accepted_claims)
         return ValidationResult(
-            answer_text=validation.answer_text,
+            answer_text=answer_text,
             verification_status=status,
             insufficient_evidence=False,
             claims=accepted_claims,
@@ -310,12 +332,36 @@ class QAService:
         citation: ValidatedCitation,
         chunk: RetrievedChunk,
     ) -> ValidatedCitation:
-        offset = chunk.text.find(citation.quote)
-        char_start = citation.char_start
-        char_end = citation.char_end
-        if offset >= 0 and chunk.char_start is not None:
-            char_start = chunk.char_start + offset
-            char_end = char_start + len(citation.quote)
+        """Convert a validator span to document offsets.
+
+        Validator spans are chunk-relative (see ``ValidatedCitation``).  Use
+        the validated span when it slices the chunk to the stored quote;
+        otherwise fall back to ``str.find`` only when the quote occurs
+        exactly once in the chunk — an ambiguous match must not guess an
+        occurrence.  The result is a document offset, or ``None`` when no
+        unique span is known or the chunk's document offset is unknown —
+        chunk-relative values must never leak into persistence or API
+        responses, which share the document-offset meaning.
+        """
+
+        start = citation.char_start
+        end = citation.char_end
+        span_valid = (
+            start is not None
+            and end is not None
+            and 0 <= start < end <= len(chunk.text)
+            and chunk.text[start:end] == citation.quote
+        )
+        if not span_valid:
+            offset = _unique_occurrence(chunk.text, citation.quote)
+            if offset is not None:
+                start, end = offset, offset + len(citation.quote)
+                span_valid = True
+        if span_valid and chunk.char_start is not None:
+            char_start = chunk.char_start + start
+            char_end = chunk.char_start + end
+        else:
+            char_start = char_end = None
         return replace(
             citation,
             support_status="verified",
@@ -451,6 +497,8 @@ class QAService:
             section_path=chunk.section_path,
             page_start=chunk.page_start,
             page_end=chunk.page_end,
+            char_start=citation.char_start,
+            char_end=citation.char_end,
             quote=citation.quote,
             support_status=citation.support_status,
         )

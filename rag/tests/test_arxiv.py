@@ -90,3 +90,100 @@ def test_timeout_is_reported() -> None:
     with pytest.raises(IngestionError) as excinfo:
         client.fetch_metadata("2401.00001")
     assert excinfo.value.code == "arxiv_timeout"
+
+
+def test_malformed_feed_is_reported_as_ingestion_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"<feed><entry>broken")
+
+    with pytest.raises(IngestionError) as excinfo:
+        ArxivClient(client=_client(handler)).fetch_metadata("2401.00001")
+    assert excinfo.value.code == "arxiv_invalid_response"
+
+
+def test_retry_after_is_honored_on_rate_limit() -> None:
+    sleeps: list[float] = []
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(429, headers={"Retry-After": "5"})
+        return httpx.Response(200, content=FEED)
+
+    client = ArxivClient(client=_client(handler), sleep=sleeps.append)
+    assert client.fetch_metadata("2401.00001") is not None
+    assert sleeps == [5.0]
+
+
+def test_retry_after_cannot_exceed_total_deadline(monkeypatch) -> None:
+    clock = {"now": 100.0}
+    monkeypatch.setattr("rag.ingestion.arxiv.time.monotonic", lambda: clock["now"])
+    sleeps: list[float] = []
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "3600"})
+
+    client = ArxivClient(
+        client=_client(handler),
+        max_retries=3,
+        total_timeout_seconds=10.0,
+        sleep=advance,
+    )
+    with pytest.raises(IngestionError) as excinfo:
+        client.fetch_metadata("2401.00001")
+    assert excinfo.value.code == "rate_limited"
+    assert sleeps == [10.0]
+
+
+def test_later_rate_limit_overrides_earlier_timeout() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(429)
+
+    client = ArxivClient(client=_client(handler), max_retries=1, sleep=lambda _: None)
+    with pytest.raises(IngestionError) as excinfo:
+        client.fetch_metadata("2401.00001")
+    assert excinfo.value.code == "rate_limited"
+
+
+def test_later_server_error_overrides_earlier_timeout() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(500)
+
+    client = ArxivClient(client=_client(handler), max_retries=1, sleep=lambda _: None)
+    with pytest.raises(IngestionError) as excinfo:
+        client.fetch_metadata("2401.00001")
+    assert excinfo.value.code == "arxiv_unavailable"
+
+
+def test_later_timeout_overrides_earlier_rate_limit() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(429)
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    client = ArxivClient(client=_client(handler), max_retries=1, sleep=lambda _: None)
+    with pytest.raises(IngestionError) as excinfo:
+        client.fetch_metadata("2401.00001")
+    assert excinfo.value.code == "arxiv_timeout"

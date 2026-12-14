@@ -40,9 +40,94 @@ _HYPHENS = {"\u2010", "\u2011"}  # keep en dash and minus sign intact
 _WHITESPACE_RE = re.compile(r"[ \t\u00a0\u2000-\u200a\u202f\u205f]+")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 
-# A word broken across lines: "informa-" + "tion".  Only join when the next line
-# starts with a lower-case letter; "state-of-" + "the-art" keeps its hyphens.
-_LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=[A-Za-z])-\n(?=[a-z][a-z'\u2019]*(?=\s|$))")
+# A word broken across lines: "informa-" + "tion".  The continuation may carry
+# trailing punctuation ("tion,") or internal capitals ("naNet" in "Reti-naNet");
+# both are plain broken words whose hyphen must be dropped.  Hyphenated
+# remainders ("state-of-" + "the-art"), capitalised remainders ("MLP-" +
+# "Mixer", "PyramidTNT-" + "S") and known prefixes ("sub-" + "patches.") are
+# compounds: the hyphen is kept but the line break is removed so the compound
+# stays one contiguous token.  Anything else (digits, symbols) keeps the break.
+_TRAILING_PUNCTUATION = ".,;:!?%)]"
+_PLAIN_WORD_RE = re.compile(r"^[a-z][A-Za-z'\u2019]*[.,;:!?)\]]*$")
+_PREFIX_KEEP_HYPHEN = frozenset(
+    {
+        "anti",
+        "co",
+        "cross",
+        "hyper",
+        "inter",
+        "intra",
+        "macro",
+        "meta",
+        "micro",
+        "multi",
+        "post",
+        "pre",
+        "pseudo",
+        "quasi",
+        "self",
+        "semi",
+        "sub",
+        "super",
+        "ultra",
+    }
+)
+
+
+def hyphen_join_mode(previous: str, following: str) -> str:
+    """How a line ending in ``-`` joins the next line: ``drop``, ``keep`` or ``break``.
+
+    ``drop``  - broken word: remove the hyphen and the line break.
+    ``keep``  - compound/proper name: keep the hyphen, remove the line break.
+    ``break`` - unrelated lines (digits, math symbols): keep hyphen and break.
+    """
+
+    if not previous.endswith("-") or len(previous) < 2:
+        return "break"
+    if not previous[-2].isalpha() or not following:
+        return "break"
+    if not following[0].isalpha():
+        return "break"
+    if following[0].isupper():
+        # Distinguish a broken word scrambled into capitals ("infor-" +
+        # "MATION": lower-case fragment + all-caps continuation -> drop the
+        # hyphen, like any broken word) from legitimate compounds whose
+        # fragment is an acronym, a camel-case model name or a capitalised
+        # proper noun ("MLP-" + "Mixer", "PyramidTNT-" + "S", "New-" +
+        # "York" -> keep the hyphen).  The extraction-quality scorer in
+        # rag.ingestion.pdf applies the same distinction.
+        last = previous[:-1].split()[-1] if previous[:-1].split() else ""
+        fragment = last.split("-")[-1]
+        following_token = following.split()[0].rstrip(_TRAILING_PUNCTUATION)
+        if (
+            fragment.isalpha()
+            and fragment.islower()
+            and following_token.isalpha()
+            and following_token.isupper()
+            and len(following_token) > 1
+        ):
+            return "drop"
+        return "keep"
+    token = following.split()[0]
+    core = token.rstrip(_TRAILING_PUNCTUATION)
+    if "-" in core[1:]:
+        # "tokens-" + "to-token", "state-of-" + "the-art": the following
+        # fragment is itself hyphenated, so the break hyphen is a compound
+        # hyphen.
+        return "keep"
+    if not _PLAIN_WORD_RE.match(token):
+        return "break"
+    last_word = previous[:-1].split()[-1] if previous[:-1].split() else ""
+    fragment = last_word.split("-")[-1].casefold()
+    if fragment in _PREFIX_KEEP_HYPHEN:
+        return "keep"
+    return "drop"
+
+
+def should_join_hyphenated(previous: str, following: str) -> bool:
+    """Whether ``following`` continues ``previous`` without a line break."""
+
+    return hyphen_join_mode(previous, following) != "break"
 
 
 def normalize_line(text: str) -> str:
@@ -67,9 +152,27 @@ def normalize_hyphens(text: str) -> str:
 
 
 def join_hyphenated_lines(text: str) -> str:
-    """Undo end-of-line hyphenation in already joined text."""
+    """Undo end-of-line hyphenation in already joined text.
 
-    return _LINE_BREAK_HYPHEN_RE.sub("", text)
+    Uses the same ``hyphen_join_mode`` rule as block building so document text
+    and metadata always agree: broken words lose their hyphen, compounds keep
+    theirs but lose the line break.
+    """
+
+    lines = text.split("\n")
+    result: list[str] = []
+    for index, line in enumerate(lines):
+        if index == 0:
+            result.append(line)
+            continue
+        mode = hyphen_join_mode(lines[index - 1], line)
+        if mode == "drop":
+            result[-1] = result[-1][:-1] + line
+        elif mode == "keep":
+            result[-1] = result[-1] + line
+        else:
+            result.append(line)
+    return "\n".join(result)
 
 
 def normalize_document_text(text: str) -> str:
@@ -120,9 +223,11 @@ def detect_language_hint(text: str) -> str | None:
 
 __all__ = [
     "detect_language_hint",
+    "hyphen_join_mode",
     "join_hyphenated_lines",
     "normalize_document_text",
     "normalize_hyphens",
     "normalize_line",
     "normalize_lines",
+    "should_join_hyphenated",
 ]

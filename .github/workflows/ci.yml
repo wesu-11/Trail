@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend and RAG
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17-bookworm
+        env:
+          POSTGRES_USER: trail
+          POSTGRES_PASSWORD: trail
+          POSTGRES_DB: trail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trail -d trail_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      TRAIL_TEST_DATABASE_URL: postgresql+psycopg://trail:trail@127.0.0.1:5432/trail_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend and RAG dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      # test_real_paper_integration.py is excluded: it needs a model download
+      # plus a live database and is covered by the opt-in suite locally.
+      # test_real_papers.py runs here: the paper PDFs are not committed, so
+      # the tests download them from arXiv into a temporary directory and
+      # verify them against the committed SHA256SUMS manifest, failing loudly
+      # on any error. No PDF artifacts are uploaded or cached.
+      - name: Run RAG tests
+        working-directory: rag
+        run: python -m pytest --ignore=tests/test_real_paper_integration.py
+
+      - name: Run Ruff lint checks
+        run: python -m ruff check backend rag
+
+      - name: Check Python formatting
+        run: python -m ruff format --check backend rag
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run lint checks
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build

@@ -132,9 +132,9 @@ class FakeIngestion:
                 embedding_dim=embedding_dim,
                 embedding_normalized=self._metadata("embedding_normalized", True),
                 index_version=self._metadata(
-                    "index_version", "minilm-l6-v2__dim384__chunk-v1"
+                    "index_version", "minilm-l6-v2__dim384__chunk-v2"
                 ),
-                chunking_version=self._metadata("chunking_version", "v1"),
+                chunking_version=self._metadata("chunking_version", "v2"),
                 page_count=8,
                 references=["Reference one", "Reference two"],
                 warnings=list(self.warnings),

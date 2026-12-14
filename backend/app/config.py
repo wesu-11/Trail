@@ -10,6 +10,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MINILM_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 MINILM_EMBEDDING_DIM = 384
+# Pinned Hugging Face revision of sentence-transformers/all-MiniLM-L6-v2.
+# Kept in sync with rag.embeddings.MINILM_MODEL_REVISION (the backend must not
+# import the rag package from its configuration).
+MINILM_EMBEDDING_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 
 _VERSION_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -60,7 +64,11 @@ class Settings(BaseSettings):
 
     arxiv_base_url: str = "https://export.arxiv.org/api/query"
     arxiv_timeout_seconds: float = 15.0
+    arxiv_connect_timeout_seconds: float = 5.0
     arxiv_max_retries: int = 2
+    arxiv_user_agent: str = "Trail/0.1 (academic research assistant)"
+    # arXiv asks for at most one request every three seconds on one connection.
+    arxiv_min_request_interval_seconds: float = 3.0
 
     ingestion_deadline_seconds: float = 120.0
     ingestion_cancel_grace_seconds: float = 0.25
@@ -70,17 +78,22 @@ class Settings(BaseSettings):
     retrieval_candidate_limit: int = 10
 
     embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
-    embedding_revision: str = "unknown"
+    embedding_revision: str = MINILM_EMBEDDING_REVISION
     embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"
-    chunking_version: str = "v1"
+    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION.
+    chunking_version: str = "v2"
     text_normalization_version: str = "v1"
     index_version_override: str | None = None
 
     llm_provider: str = "gemini"
-    llm_model: str = "gemini"
-    prompt_version: str = "v1"
+    # A real Gemini model ID (the resource name without the ``models/`` prefix
+    # also works).  Kept in sync with rag.generation.DEFAULT_MODEL; the backend
+    # must not import the rag package from its configuration.
+    llm_model: str = "gemini-3.5-flash-lite"
+    # v2: strict verbatim/contiguous quote instructions in rag.context.
+    prompt_version: str = "v2"
 
     rag_services_factory: str = "rag.services:build_services"
 

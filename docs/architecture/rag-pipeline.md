@@ -149,7 +149,7 @@ Alternatives and trade-offs:
 - OCR: needed only for scanned documents. Not in the first version.
 - HTML/LaTeX parsers: later or supplementary, not core.
 
-Recommendation: use pdfplumber as the primary PDF parser, with pypdf as a fallback if needed. Keep extraction deterministic and record parser/version and warnings. Do not promise table/figure/equation understanding.
+Recommendation: use pdfplumber as the primary PDF parser and pypdf as the secondary parser, selected per document by measured extraction quality on signals comparable across both parsers (reading order, broken hyphenation, failed pages), gated on content coverage, with the scores and decision recorded in warnings. Keep extraction deterministic and record parser/version and warnings. Do not promise table/figure/equation understanding.
 
 Failure modes: encrypted PDFs, corrupt files, scanned pages, two-column reading-order problems, and math-heavy text. Store warnings and make failures visible. Do not create chunks from garbage.
 

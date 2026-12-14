@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -31,6 +32,22 @@ EXCEPTION_RESPONSES = {
 }
 
 
+def _lifespan(services: AppServices, engine):
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            # Close pooled HTTP clients and release the engine's connections.
+            close = getattr(services.discovery, "close", None)
+            if callable(close):
+                close()
+            if engine is not None:
+                engine.dispose()
+
+    return lifespan
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -50,6 +67,7 @@ def create_app(
         title=settings.app_name,
         version=settings.app_version,
         description="Trail research intelligence backend API.",
+        lifespan=_lifespan(services, engine),
     )
     app.state.settings = settings
     app.state.services = services

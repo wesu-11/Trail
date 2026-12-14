@@ -108,12 +108,19 @@ class ArxivClient:
         *,
         timeout_seconds: float = 15.0,
         max_retries: int = 2,
+        total_timeout_seconds: float | None = None,
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.base_url = base_url
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+        # Hard cap for one logical request, retries and backoff included.
+        self.total_timeout_seconds = (
+            total_timeout_seconds
+            if total_timeout_seconds is not None
+            else timeout_seconds * (max_retries + 1) + 4.0
+        )
         self._client = client
         self._sleep = sleep
 
@@ -133,21 +140,41 @@ class ArxivClient:
     def _request(self, params: dict[str, str]) -> bytes:
         client = self._client or httpx.Client()
         owns_client = self._client is None
+        deadline = time.monotonic() + self.total_timeout_seconds
         last_timeout: BaseException | None = None
         last_error: BaseException | None = None
         try:
             for attempt in range(self.max_retries + 1):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    # Out of time: report the last real outcome (a rate limit
+                    # or server error stays more informative than a timeout).
+                    break
+                retry_after: float | None = None
                 try:
                     response = client.get(
-                        self.base_url, params=params, timeout=self.timeout_seconds
+                        self.base_url,
+                        params=params,
+                        timeout=min(self.timeout_seconds, remaining),
                     )
-                    if response.status_code == 429:
+                    if response.status_code in (429, 503):
+                        retry_after = _retry_after_seconds(
+                            response.headers.get("Retry-After")
+                        )
+                        # The latest outcome wins: an earlier timeout must not
+                        # mask a later rate limit or server error.
+                        last_timeout = None
                         last_error = IngestionError(
-                            "The arXiv API rate limit was reached.",
-                            code="rate_limited",
+                            "The arXiv API is rate limited or unavailable.",
+                            code=(
+                                "rate_limited"
+                                if response.status_code == 429
+                                else "arxiv_unavailable"
+                            ),
                             retryable=True,
                         )
                     elif response.status_code >= 500:
+                        last_timeout = None
                         last_error = IngestionError(
                             "The arXiv API is unavailable.",
                             code="arxiv_unavailable",
@@ -167,7 +194,15 @@ class ArxivClient:
                 except httpx.HTTPError as exc:
                     last_error = exc
                 if attempt < self.max_retries:
-                    self._sleep(min(0.5 * (2**attempt), 4.0))
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    delay = (
+                        retry_after
+                        if retry_after is not None
+                        else min(0.5 * (2**attempt), 4.0)
+                    )
+                    self._sleep(min(delay, remaining))
         finally:
             if owns_client:
                 client.close()
@@ -185,6 +220,17 @@ class ArxivClient:
             retryable=True,
             details={"cause": str(last_error) if last_error is not None else "unknown"},
         ) from last_error
+
+
+def _retry_after_seconds(value: str | None) -> float | None:
+    """Parse a ``Retry-After`` header expressed in seconds."""
+
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value.strip()))
+    except ValueError:
+        return None
 
 
 __all__ = [

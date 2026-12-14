@@ -151,7 +151,7 @@ def test_add_paper_normalizes_url_and_reuses(client, bundle, db_session):
             False,
             "embedding_normalization_mismatch",
         ),
-        ("chunking_version", "v2", "chunking_version_mismatch"),
+        ("chunking_version", "v99", "chunking_version_mismatch"),
     ],
 )
 def test_ingestion_metadata_mismatch_marks_failed(
@@ -353,3 +353,341 @@ def test_document_and_chunks_share_embedding_metadata(client, bundle, db_session
         assert chunk.embedding_normalized == document.embedding_normalized
         assert chunk.index_version == document.index_version
         assert chunk.chunking_version == document.chunking_version
+
+
+def test_discovery_runs_without_holding_a_row_lock(client, bundle):
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    statements = []
+
+    def record(state):
+        statements.append(state.statement)
+
+    def locked_so_far():
+        return [
+            statement
+            for statement in statements
+            if getattr(statement, "_for_update_arg", None) is not None
+        ]
+
+    locks_when_discovery_ran = []
+    original = bundle.discovery.get_paper
+
+    def get_paper(external_id):
+        locks_when_discovery_ran.append(locked_so_far())
+        return original(external_id)
+
+    bundle.discovery.get_paper = get_paper
+    event.listen(Session, "do_orm_execute", record)
+    try:
+        response = client.post(
+            "/api/v1/library/papers", json={"external_id": "2401.00001"}
+        )
+    finally:
+        event.remove(Session, "do_orm_execute", record)
+
+    assert response.status_code == 200, response.text
+    assert locks_when_discovery_ran == [[]]
+
+
+def test_locked_query_refreshes_state_changed_by_another_session(
+    tmp_path, bundle, settings
+):
+    """Regression: the post-lock check must see committed changes from another session.
+
+    ``session_a`` loaded the paper before ``session_b`` claimed it.  The plain
+    and locked selects both hit the identity map, so without
+    ``populate_existing`` the service would see the stale ``failed`` status and
+    start a second ingestion for a paper that is already being processed.
+    """
+
+    from app.db import Base, create_engine_and_session_factory
+    from app.errors import PaperProcessingError
+
+    engine, factory = create_engine_and_session_factory(
+        f"sqlite:///{tmp_path / 'concurrent.db'}"
+    )
+    Base.metadata.create_all(engine)
+    try:
+        paper_id = uuid.uuid4()
+        session_a = factory()
+        session_a.add(
+            Paper(
+                id=paper_id,
+                source="arxiv",
+                external_id="2401.00001",
+                title="Example Paper",
+                authors=[],
+                pdf_url="https://arxiv.org/pdf/2401.00001",
+                status="failed",
+                index_version=settings.index_version,
+            )
+        )
+        session_a.commit()
+        loaded = session_a.get(Paper, paper_id)
+        assert loaded.status == "failed"
+        session_a.commit()  # end the read transaction, keep the identity map
+
+        session_b = factory()
+        claimed = session_b.get(Paper, paper_id)
+        claimed.status = "processing"
+        claimed.processing_started_at = datetime.now(UTC)
+        session_b.commit()
+        session_b.close()
+
+        # The identity-mapped object in session A is still stale...
+        assert loaded.status == "failed"
+
+        with pytest.raises(PaperProcessingError):
+            LibraryService(session_a, bundle.app_services(), settings).add_paper(
+                "2401.00001"
+            )
+        # ...and no second ingestion was started.
+        assert len(bundle.ingestion.calls) == 0
+        session_a.close()
+    finally:
+        engine.dispose()
+
+
+def test_insert_race_reuses_already_processed_paper(tmp_path, bundle, settings):
+    """A losing insert race returns the winner's finished paper, not a 409."""
+
+    from app.db import Base, create_engine_and_session_factory
+    from app.services.library_service import LibraryService
+
+    engine, factory = create_engine_and_session_factory(
+        f"sqlite:///{tmp_path / 'insert_race.db'}"
+    )
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+    session_a = factory()
+    original = bundle.discovery.get_paper
+
+    def racing_get_paper(external_id):
+        # Another request completes the paper between our miss and our insert.
+        session_b = factory()
+        try:
+            session_b.add(
+                Paper(
+                    id=uuid.uuid4(),
+                    source="arxiv",
+                    external_id=external_id,
+                    title="Example Paper",
+                    authors=[],
+                    pdf_url="https://arxiv.org/pdf/2401.00001",
+                    status="ready",
+                    index_version=settings.index_version,
+                )
+            )
+            session_b.commit()
+        finally:
+            session_b.close()
+        return original(external_id)
+
+    bundle.discovery.get_paper = racing_get_paper
+    try:
+        response = LibraryService(session_a, bundle.app_services(), settings).add_paper(
+            "2401.00001"
+        )
+        assert response.status == "ready"
+        assert response.reused is True
+        assert len(bundle.ingestion.calls) == 0
+    finally:
+        session_a.close()
+        engine.dispose()
+
+
+def test_reprocessing_with_an_outdated_parser_version_replaces_the_document(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    document.parser_version = "old-parser"
+    paper.status = "failed"
+    db_session.commit()
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    # The stale document is not reused: a new one is created.
+    assert body["document_id"] != ready_paper["document_id"]
+
+    db_session.expire_all()
+    stored = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
+    assert stored.parser_version == bundle.ingestion.parser_version
+
+    stored_answer = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored_answer["verification_status"] == "failed"
+    assert "answer_stale" in stored_answer["warnings"]
+
+
+# -- force reprocessing ----------------------------------------------------
+
+
+def test_force_false_keeps_the_reuse_behavior(client, ready_paper, bundle):
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": False},
+    )
+    assert response.status_code == 200
+    assert response.json()["reused"] is True
+    assert len(bundle.ingestion.calls) == 1
+
+
+def test_force_reprocesses_a_ready_paper_in_place(
+    client, ready_paper, bundle, db_session
+):
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["paper_id"] == ready_paper["paper_id"]
+    assert len(bundle.ingestion.calls) == 2
+
+    # Paper identity is preserved and no duplicate records are created.
+    assert db_session.query(Paper).count() == 1
+    assert db_session.query(Document).count() == 1
+
+
+def test_force_with_new_parser_version_replaces_document_and_stales_answers(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+    old_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+
+    bundle.ingestion.parser_version = "2.0"
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["paper_id"] == ready_paper["paper_id"]
+    assert body["document_id"] != ready_paper["document_id"]
+
+    db_session.expire_all()
+    new_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+    assert new_chunk_ids and new_chunk_ids.isdisjoint(old_chunk_ids)
+
+    stored = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored["verification_status"] == "failed"
+    assert stored["citations"] == []
+    assert "answer_stale" in stored["warnings"]
+
+
+def test_forced_failure_preserves_previous_document_chunks_and_answer(
+    client, ready_paper, bundle, db_session
+):
+    asked = client.post(
+        "/api/v1/ask",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "question": "What dropout rate was used?",
+        },
+    )
+    assert asked.status_code == 200
+    answer_id = asked.json()["answer_id"]
+    old_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+
+    bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["paper_id"] == ready_paper["paper_id"]
+
+    db_session.expire_all()
+    document = db_session.scalar(
+        select(Document).where(Document.paper_id == uuid.UUID(ready_paper["paper_id"]))
+    )
+    assert document is not None
+    assert document.id == uuid.UUID(ready_paper["document_id"])
+    current_chunk_ids = set(
+        db_session.scalars(
+            select(Chunk.id).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))
+        ).all()
+    )
+    assert current_chunk_ids == old_chunk_ids
+
+    stored = client.get(f"/api/v1/answers/{answer_id}").json()
+    assert stored["verification_status"] == "verified"
+
+
+def test_force_rebuilds_a_ready_paper_with_a_stale_index_version(
+    client, ready_paper, bundle, db_session, settings
+):
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.index_version = "other-index"
+    db_session.commit()
+
+    refused = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert refused.status_code == 422
+
+    forced = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert forced.status_code == 200, forced.text
+    assert forced.json()["status"] == "ready"
+    db_session.expire_all()
+    assert (
+        db_session.get(Paper, uuid.UUID(ready_paper["paper_id"])).index_version
+        == settings.index_version
+    )
+
+
+def test_force_while_processing_returns_conflict(
+    client, ready_paper, bundle, db_session
+):
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.status = "processing"
+    paper.processing_started_at = datetime.now(UTC)
+    db_session.commit()
+
+    response = client.post(
+        "/api/v1/library/papers",
+        json={"external_id": "2401.00001", "force": True},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "paper_processing"
+    assert len(bundle.ingestion.calls) == 1

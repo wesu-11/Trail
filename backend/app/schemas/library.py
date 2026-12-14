@@ -12,6 +12,8 @@ TerminalPaperStatus = Literal["ready", "failed"]
 
 class AddPaperRequest(BaseModel):
     external_id: str = Field(min_length=1)
+    # Re-ingest the paper even if it is already ready (parser/config upgrade).
+    force: bool = False
 
     @field_validator("external_id")
     @classmethod

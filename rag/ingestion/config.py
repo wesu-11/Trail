@@ -17,7 +17,9 @@ MINILM_SPECIAL_TOKENS = 2  # [CLS] and [SEP]
 # context (title/section path) is subtracted again by the chunker when needed.
 DEFAULT_CHUNK_MAX_TOKENS = MINILM_MAX_SEQUENCE_LENGTH - MINILM_SPECIAL_TOKENS
 DEFAULT_CHUNK_OVERLAP_TOKENS = 25
-DEFAULT_CHUNKING_VERSION = "v1"
+# v2: section-run chunking, table-aware splitting/flags, front-matter and
+# inline-abstract materialisation, and heading/dehyphenation fixes.
+DEFAULT_CHUNKING_VERSION = "v2"
 DEFAULT_TEXT_NORMALIZATION_VERSION = "v1"
 DEFAULT_EMBEDDING_INPUT_POLICY = "plain-text"
 DEFAULT_MIN_BODY_CHARS = 200

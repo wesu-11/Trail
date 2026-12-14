@@ -255,7 +255,17 @@ class LibraryService:
         self.services = services
         self.settings = settings
 
-    def add_paper(self, external_id: str) -> AddPaperResponse:
+    def add_paper(self, external_id: str, *, force: bool = False) -> AddPaperResponse:
+        """Add and ingest a paper, or reuse an already indexed one.
+
+        ``force`` re-ingests a ready paper in place (same paper row, same
+        identity): the PDF is re-downloaded and re-extracted, chunks and
+        embeddings are regenerated, and the old document is replaced
+        transactionally.  Answers tied to the old index are invalidated only
+        when the replacement succeeds; a failed forced run leaves the previous
+        document and chunks untouched.
+        """
+
         cleaned = external_id.strip()
         if not cleaned:
             raise BadRequestError(
@@ -268,65 +278,61 @@ class LibraryService:
                 code="invalid_external_id",
             )
 
+        # First look without a row lock so arXiv can be queried while no
+        # database lock is held.  The row is locked again below, after the
+        # network call, and the state is re-checked under that lock.
         paper = self.session.scalar(
-            select(Paper)
-            .where(Paper.source == "arxiv", Paper.external_id == normalized_id)
-            .with_for_update()
+            select(Paper).where(
+                Paper.source == "arxiv", Paper.external_id == normalized_id
+            )
         )
-
-        if paper is not None and paper.status == "ready":
-            if paper.index_version != self.settings.index_version:
-                raise IndexVersionMismatchError(
-                    details={
-                        "paper_id": str(paper.id),
-                        "paper_index_version": paper.index_version,
-                        "current_index_version": self.settings.index_version,
-                    }
-                )
-            return self._build_add_response(paper, reused=True)
-
-        if paper is not None and paper.status == "processing":
-            started = _as_aware(paper.processing_started_at)
-            stale = (
-                started is None
-                or (_now() - started).total_seconds()
-                > self.settings.processing_stale_seconds
-            )
-            if not stale:
-                raise PaperProcessingError(
-                    details={
-                        "paper_id": str(paper.id),
-                        "status": paper.status,
-                    }
-                )
-
-        if paper is not None and INGESTION_REGISTRY.is_active(paper.id):
-            raise PaperProcessingError(
-                details={
-                    "paper_id": str(paper.id),
-                    "status": "processing",
-                    "reason": "ingestion_worker_still_running",
-                }
-            )
+        reused = self._reuse_or_reject(paper, force=force)
+        if reused is not None:
+            return reused
 
         discovered = None
         if paper is None or not paper.pdf_url or not paper.title:
             discovered = self.services.discovery.get_paper(normalized_id)
-
-        if paper is None:
-            if discovered is None:
+            if paper is None and discovered is None:
                 raise PaperNotFoundError(details={"external_id": normalized_id})
+
+        if paper is not None:
+            # ``populate_existing`` overwrites the identity-mapped instance with
+            # the locked row's current values.  Without it the re-check below
+            # would see the stale snapshot taken before the lock was acquired.
+            paper = self.session.scalar(
+                select(Paper)
+                .where(Paper.id == paper.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            # The row may have changed while discovery was running.
+            reused = self._reuse_or_reject(paper, force=force)
+            if reused is not None:
+                return reused
+            if discovered is not None:
+                self._update_from_discovery(paper, discovered)
+        else:
             paper = self._create_paper(discovered)
             self.session.add(paper)
             try:
                 self.session.flush()
             except IntegrityError as exc:
                 self.session.rollback()
+                # Another request won the insert race.  Reuse its result when
+                # it already finished instead of reporting a spurious conflict.
+                existing = self.session.scalar(
+                    select(Paper).where(
+                        Paper.source == "arxiv",
+                        Paper.external_id == normalized_id,
+                    )
+                )
+                reused = self._reuse_or_reject(existing, force=force)
+                if reused is not None:
+                    return reused
                 raise PaperProcessingError(
                     details={"external_id": normalized_id, "status": "processing"}
                 ) from exc
-        elif discovered is not None:
-            self._update_from_discovery(paper, discovered)
 
         if not INGESTION_REGISTRY.try_begin(paper.id):
             self.session.rollback()
@@ -348,6 +354,55 @@ class LibraryService:
             raise
 
         return self._process_paper(paper)
+
+    def _reuse_or_reject(
+        self, paper: Paper | None, *, force: bool = False
+    ) -> AddPaperResponse | None:
+        """Return a ready-paper response or raise for an in-flight paper.
+
+        Shared by the pre-lock snapshot and the post-lock re-check so both
+        enforce the same rules.  With ``force`` a ready paper is not reused
+        (and its index version mismatch is not an error: it is about to be
+        rebuilt), but an in-flight ingestion is still rejected.
+        """
+
+        if paper is None:
+            return None
+        if paper.status == "ready" and not force:
+            if paper.index_version != self.settings.index_version:
+                raise IndexVersionMismatchError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "paper_index_version": paper.index_version,
+                        "current_index_version": self.settings.index_version,
+                    }
+                )
+            return self._build_add_response(paper, reused=True)
+
+        if paper.status == "processing":
+            started = _as_aware(paper.processing_started_at)
+            stale = (
+                started is None
+                or (_now() - started).total_seconds()
+                > self.settings.processing_stale_seconds
+            )
+            if not stale:
+                raise PaperProcessingError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "status": paper.status,
+                    }
+                )
+
+        if INGESTION_REGISTRY.is_active(paper.id):
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper.id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
+        return None
 
     def _create_paper(self, discovered) -> Paper:
         published = discovered.published

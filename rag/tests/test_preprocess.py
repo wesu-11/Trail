@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from rag.ingestion.preprocess import (
     detect_language_hint,
+    hyphen_join_mode,
     join_hyphenated_lines,
     normalize_line,
 )
@@ -31,9 +32,56 @@ def test_line_break_hyphenation_is_joined() -> None:
 
 
 def test_intentional_hyphens_and_dashes_are_preserved() -> None:
-    assert join_hyphenated_lines("state-of-\nthe-art") == "state-of-\nthe-art"
+    # Compounds keep their hyphen but lose the line break so the token (and
+    # any quote spanning it) stays contiguous.
+    assert join_hyphenated_lines("state-of-\nthe-art") == "state-of-the-art"
     assert join_hyphenated_lines("range 1 \u2013 5") == "range 1 \u2013 5"
     assert join_hyphenated_lines("x \u2212 y") == "x \u2212 y"
+
+
+def test_broken_word_with_trailing_punctuation_is_joined() -> None:
+    assert join_hyphenated_lines("informa-\ntion, is preserved") == (
+        "information, is preserved"
+    )
+    assert join_hyphenated_lines("detec-\ntion, PyramidTNT-S works") == (
+        "detection, PyramidTNT-S works"
+    )
+    assert join_hyphenated_lines("architec-\ntures.") == "architectures."
+
+
+def test_camelcase_continuation_is_joined() -> None:
+    assert join_hyphenated_lines("Reti-\nnaNet detectors") == "RetinaNet detectors"
+    assert hyphen_join_mode("Reti-", "naNet detectors") == "drop"
+
+
+def test_compounds_keep_hyphen_without_break() -> None:
+    assert hyphen_join_mode("tokens-", "to-token transformation") == "keep"
+    assert hyphen_join_mode("MLP-", "Mixer model") == "keep"
+    assert hyphen_join_mode("PyramidTNT-", "S and more") == "keep"
+    assert hyphen_join_mode("English-", "to-German translation") == "keep"
+    assert hyphen_join_mode("sub-", "patches.") == "keep"
+    assert join_hyphenated_lines("sub-\npatches.") == "sub-patches."
+
+
+def test_uppercase_continuations_distinguish_broken_words_from_compounds() -> None:
+    # Broken word scrambled into capitals: lower-case fragment + all-caps
+    # continuation -> drop, exactly like a lower-case broken word.
+    assert hyphen_join_mode("infor-", "MATION is scrambled") == "drop"
+    assert join_hyphenated_lines("infor-\nMATION is scrambled") == (
+        "inforMATION is scrambled"
+    )
+    # Legitimate compounds keep their hyphen.
+    assert hyphen_join_mode("MLP-", "Mixer model") == "keep"
+    assert hyphen_join_mode("PyramidTNT-", "S and more") == "keep"
+    assert hyphen_join_mode("Hire-MLP-", "S [8] by 0.9") == "keep"
+    assert hyphen_join_mode("New-", "York style") == "keep"
+    assert hyphen_join_mode("Pyramid-", "TNT baselines") == "keep"
+
+
+def test_non_word_continuations_keep_the_break() -> None:
+    assert hyphen_join_mode("range-", "23 values") == "break"
+    assert hyphen_join_mode("x -", "1 + y") == "break"
+    assert hyphen_join_mode("word", "next line") == "break"
 
 
 def test_language_hint_flags_non_latin_text() -> None:

@@ -39,7 +39,7 @@ def add_paper(
     settings=Depends(get_settings_dep),
 ) -> AddPaperResponse:
     service = LibraryService(session, services, settings)
-    return service.add_paper(payload.external_id)
+    return service.add_paper(payload.external_id, force=payload.force)
 
 
 @router.get("", response_model=PaperListResponse, responses=_ERRORS)

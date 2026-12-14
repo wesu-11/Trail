@@ -194,6 +194,17 @@ class ClaimResult:
 
 @dataclass(slots=True)
 class ValidatedCitation:
+    """A verified citation.
+
+    Coordinate contract: ``char_start``/``char_end`` produced by the citation
+    validator are **chunk-relative** offsets into the cited chunk's text
+    (``chunk.text[char_start:char_end] == quote``).  The QA service converts
+    them to document offsets (``chunk.char_start + span``) before persistence
+    and API responses; persisted/API values are therefore document-relative
+    or ``None`` when the chunk's document offset is unknown — never
+    chunk-relative.
+    """
+
     chunk_id: uuid.UUID
     claim_index: int
     quote: str

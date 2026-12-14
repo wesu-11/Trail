@@ -263,3 +263,33 @@ def test_inconsistent_insufficient_response_is_reset(client, ready_paper, bundle
     assert created["insufficient_evidence"] is True
     assert created["citations"] == []
     assert "inconsistent_insufficient_evidence" in created["warnings"]
+
+
+def test_rejected_claims_do_not_mark_insufficient_as_inconsistent(
+    client, ready_paper, bundle
+):
+    """Dropped (unverified) claims are diagnostics, not contradictory evidence."""
+
+    bundle.validator.result = ValidationResult(
+        answer_text=(
+            "The paper does not contain enough evidence to answer this question."
+        ),
+        verification_status="insufficient",
+        insufficient_evidence=True,
+        claims=[
+            ClaimResult(
+                text="Unsupported claim.",
+                chunk_id=bundle.retriever.chunk_id,
+                verified=False,
+                reason="quote_not_found",
+            )
+        ],
+        citations=[],
+        dropped_claim_count=1,
+    )
+
+    created = _ask(client, ready_paper["paper_id"])
+    assert created["verification_status"] == "insufficient"
+    assert created["insufficient_evidence"] is True
+    assert created["citations"] == []
+    assert "inconsistent_insufficient_evidence" not in created["warnings"]
