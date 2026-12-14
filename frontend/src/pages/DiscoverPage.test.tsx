@@ -11,6 +11,17 @@ function fastMock() {
   })
 }
 
+/** A promise whose settlement the test controls explicitly, with no timers. */
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 async function searchFor(query: string) {
   const user = userEvent.setup()
   await user.type(screen.getByRole('searchbox', { name: 'Search arXiv' }), query)
@@ -63,7 +74,19 @@ describe('DiscoverPage', () => {
   })
 
   it('adds a paper to the library with a loading state, then shows success', async () => {
-    const api = fastMock()
+    const baseApi = fastMock()
+    // Gate ingestion on a deferred promise: it cannot settle until the test
+    // resolves it, so the processing state is observable deterministically
+    // instead of racing the zero-latency mock. Once released, the real mock
+    // add runs, preserving its library state and chunk counts.
+    const ingestion = createDeferred<void>()
+    const api = {
+      ...baseApi,
+      addLibraryPaper: async (externalId: string) => {
+        await ingestion.promise
+        return baseApi.addLibraryPaper(externalId)
+      },
+    }
     renderWithProviders(<AppRoutes />, { api })
 
     await searchFor('attention')
@@ -75,8 +98,12 @@ describe('DiscoverPage', () => {
 
     await user.click(addBtn)
 
-    // Synchronous ingestion: a visible processing state first…
+    // While ingestion is pending, the card shows the processing state and
+    // has not yet settled into the ready state.
     expect(await screen.findByText(/Processing…/)).toBeInTheDocument()
+    expect(screen.queryByText(/In library · 7 chunks/)).not.toBeInTheDocument()
+
+    ingestion.resolve(undefined)
 
     // …then the settled ready state with counts and a link into the library.
     expect(await screen.findByText(/In library · 7 chunks/)).toBeInTheDocument()
