@@ -1,0 +1,46 @@
+[project]
+name = "trail-rag"
+version = "0.1.0"
+description = "Trail RAG: ingestion, embeddings, retrieval, context, generation and validation."
+requires-python = ">=3.12"
+
+# The embedding stack. ``torch`` is resolved from the official CPU-only
+# PyTorch index (see ``[tool.uv.sources]``) so CUDA packages are never
+# downloaded; Trail runs on CPU only.
+dependencies = [
+    "httpx==0.29.0",
+    "numpy>=2.0",
+    "pdfplumber==0.11.11",
+    "pypdf==7.3.1",
+    "sentence-transformers==6.3.0",
+    "sqlalchemy==2.1.10",
+    "torch==2.15.0",
+]
+
+# CPU-only PyTorch wheels live on PyTorch's own index. Marking the index
+# ``explicit`` means only packages mapped to it in ``[tool.uv.sources]`` may
+# come from there; every other dependency stays on PyPI.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+# macOS torch wheels (CPU-only by default, no CUDA) live on PyPI; Linux and
+# Windows CPU wheels come from PyTorch's CPU index so CUDA packages are never
+# pulled in.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[tool.pytest.ini_options]
+# The shared contracts live in the backend package (``backend/app``), so the
+# backend directory - not the repository root - must be importable.
+pythonpath = ["../backend"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

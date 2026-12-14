@@ -1,0 +1,29 @@
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
+pydantic==2.12.5
+pydantic-settings==2.12.0
+SQLAlchemy==2.1.10
+alembic==1.18.1
+psycopg[binary]==3.3.10
+pgvector==0.5.1
+httpx==0.29.0
+
+# The RAG package (loaded through RAG_SERVICES_FACTORY) runs in-process, so the
+# backend needs its runtime dependencies too: PDF parsing for ingestion and the
+# sentence-transformers/torch stack for embeddings.
+pdfplumber==0.11.11
+pypdf==7.3.1
+numpy>=2.0
+sentence-transformers==6.3.0
+
+# CPU-only PyTorch. macOS wheels (CPU-only) come from PyPI; Linux/Windows CPU
+# wheels come from PyTorch's index so CUDA packages are never pulled in. The
+# +cpu local version only exists on that index, hence the platform split, and
+# ``===`` keeps it from matching on macOS. When using ``uv pip`` on macOS add
+# --index-strategy unsafe-best-match; pip considers both indexes by default.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch===2.15.0; sys_platform == "darwin"
+torch==2.15.0+cpu; sys_platform != "darwin"
+
+pytest==9.2.0
+ruff==0.17.7

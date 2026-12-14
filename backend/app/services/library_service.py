@@ -1,0 +1,920 @@
+from __future__ import annotations
+
+import logging
+import multiprocessing
+import sys
+import threading
+import time
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.config import (
+    MINILM_EMBEDDING_DIM,
+    MINILM_EMBEDDING_MODEL,
+    Settings,
+)
+from app.discovery import normalize_external_id
+from app.errors import (
+    AppError,
+    BadRequestError,
+    IndexVersionMismatchError,
+    PaperNotFoundError,
+    PaperProcessingError,
+    UpstreamTimeoutError,
+)
+from app.interfaces import (
+    AppServices,
+    IngestionError,
+    IngestionRequest,
+    IngestionResult,
+    PipelineError,
+)
+from app.models import Answer, Chunk, Document, Paper, Query
+from app.schemas.library import (
+    AddPaperResponse,
+    DocumentInfo,
+    PaperDetail,
+    PaperListResponse,
+    PaperSummary,
+)
+
+CHUNK_NAMESPACE = uuid.UUID("6f0f3e5c-2d4a-5b6e-8c9d-0a1b2c3d4e5f")
+logger = logging.getLogger("trail.ingestion")
+
+
+class IngestionDeadlineExceeded(Exception):
+    pass
+
+
+class IngestionWorkerCrashed(Exception):
+    pass
+
+
+class IngestionRegistry:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active: set[uuid.UUID] = set()
+
+    def try_begin(self, paper_id: uuid.UUID) -> bool:
+        with self._lock:
+            if paper_id in self._active:
+                return False
+            self._active.add(paper_id)
+            return True
+
+    def end(self, paper_id: uuid.UUID) -> None:
+        with self._lock:
+            self._active.discard(paper_id)
+
+    def is_active(self, paper_id: uuid.UUID) -> bool:
+        with self._lock:
+            return paper_id in self._active
+
+    def wait_until_idle(self, paper_id: uuid.UUID, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.is_active(paper_id):
+                return True
+            time.sleep(0.01)
+        return not self.is_active(paper_id)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._active.clear()
+
+
+INGESTION_REGISTRY = IngestionRegistry()
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _as_aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+def _worker_context():
+    if sys.platform.startswith("linux"):
+        if "forkserver" in multiprocessing.get_all_start_methods():
+            return multiprocessing.get_context("forkserver")
+    return multiprocessing.get_context("spawn")
+
+
+def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
+    cancel_event = threading.Event()
+    request.cancel_event = cancel_event
+
+    def watch_for_cancel() -> None:
+        try:
+            while True:
+                message = control.recv()
+                if message == "cancel":
+                    cancel_event.set()
+                    return
+        except (EOFError, OSError):
+            return
+
+    threading.Thread(
+        target=watch_for_cancel,
+        name="ingestion-cancel-listener",
+        daemon=True,
+    ).start()
+    try:
+        conn.send(("ok", fn(request)))
+    except BaseException as exc:  # noqa: BLE001
+        try:
+            conn.send(("error", exc))
+        except BaseException:  # noqa: BLE001
+            pass
+    finally:
+        control.close()
+        conn.close()
+
+
+def _finish_worker(process, on_finished) -> None:
+    process.join()
+    process.close()
+    on_finished()
+
+
+def _release_when_stopped(process, on_finished) -> None:
+    if not process.is_alive():
+        _finish_worker(process, on_finished)
+        return
+
+    threading.Thread(
+        target=_finish_worker,
+        args=(process, on_finished),
+        name="ingestion-reaper",
+        daemon=True,
+    ).start()
+
+
+def _stop_worker(
+    process,
+    cancel_sender,
+    cancel_grace: float,
+    kill_grace: float,
+) -> None:
+    try:
+        cancel_sender.send("cancel")
+    except (BrokenPipeError, EOFError, OSError):
+        pass
+    process.join(cancel_grace)
+    if process.is_alive():
+        process.terminate()
+        process.join(kill_grace)
+    if process.is_alive():
+        process.kill()
+        process.join(kill_grace)
+
+
+def _run_with_deadline(
+    fn,
+    request: IngestionRequest,
+    deadline_seconds: float,
+    *,
+    cancel_grace_seconds: float,
+    kill_grace_seconds: float,
+    on_finished,
+):
+    context = _worker_context()
+    receiver, sender = context.Pipe(duplex=False)
+    cancel_receiver, cancel_sender = context.Pipe(duplex=True)
+    process = context.Process(
+        target=_ingestion_child,
+        args=(sender, cancel_receiver, fn, request),
+        name="ingestion-worker",
+        daemon=True,
+    )
+    try:
+        process.start()
+    except BaseException:
+        receiver.close()
+        sender.close()
+        cancel_receiver.close()
+        cancel_sender.close()
+        on_finished()
+        raise
+    sender.close()
+    cancel_receiver.close()
+
+    try:
+        completed = receiver.poll(deadline_seconds)
+        if not completed:
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+            raise IngestionDeadlineExceeded()
+        try:
+            status, payload = receiver.recv()
+        except EOFError as exc:
+            _release_when_stopped(process, on_finished)
+            raise IngestionWorkerCrashed(
+                "Ingestion worker exited without returning a result."
+            ) from exc
+        except Exception as exc:
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+            raise IngestionWorkerCrashed(
+                "Ingestion worker returned an unreadable result."
+            ) from exc
+
+        process.join(kill_grace_seconds)
+        _release_when_stopped(process, on_finished)
+        if status == "error":
+            raise payload
+        return payload
+    finally:
+        receiver.close()
+        cancel_sender.close()
+
+
+class LibraryService:
+    def __init__(self, session: Session, services: AppServices, settings: Settings):
+        self.session = session
+        self.services = services
+        self.settings = settings
+
+    def add_paper(self, external_id: str, *, force: bool = False) -> AddPaperResponse:
+        """Add and ingest a paper, or reuse an already indexed one.
+
+        ``force`` re-ingests a ready paper in place (same paper row, same
+        identity): the PDF is re-downloaded and re-extracted, chunks and
+        embeddings are regenerated, and the old document is replaced
+        transactionally.  Answers tied to the old index are invalidated only
+        when the replacement succeeds; a failed forced run leaves the previous
+        document and chunks untouched.
+        """
+
+        cleaned = external_id.strip()
+        if not cleaned:
+            raise BadRequestError(
+                "external_id must not be empty.", code="invalid_external_id"
+            )
+        normalized_id = normalize_external_id(cleaned)
+        if not normalized_id:
+            raise BadRequestError(
+                "external_id must contain a valid arXiv identifier.",
+                code="invalid_external_id",
+            )
+
+        # First look without a row lock so arXiv can be queried while no
+        # database lock is held.  The row is locked again below, after the
+        # network call, and the state is re-checked under that lock.
+        paper = self.session.scalar(
+            select(Paper).where(
+                Paper.source == "arxiv", Paper.external_id == normalized_id
+            )
+        )
+        reused = self._reuse_or_reject(paper, force=force)
+        if reused is not None:
+            return reused
+
+        discovered = None
+        if paper is None or not paper.pdf_url or not paper.title:
+            discovered = self.services.discovery.get_paper(normalized_id)
+            if paper is None and discovered is None:
+                raise PaperNotFoundError(details={"external_id": normalized_id})
+
+        if paper is not None:
+            # ``populate_existing`` overwrites the identity-mapped instance with
+            # the locked row's current values.  Without it the re-check below
+            # would see the stale snapshot taken before the lock was acquired.
+            paper = self.session.scalar(
+                select(Paper)
+                .where(Paper.id == paper.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            # The row may have changed while discovery was running.
+            reused = self._reuse_or_reject(paper, force=force)
+            if reused is not None:
+                return reused
+            if discovered is not None:
+                self._update_from_discovery(paper, discovered)
+        else:
+            paper = self._create_paper(discovered)
+            self.session.add(paper)
+            try:
+                self.session.flush()
+            except IntegrityError as exc:
+                self.session.rollback()
+                # Another request won the insert race.  Reuse its result when
+                # it already finished instead of reporting a spurious conflict.
+                existing = self.session.scalar(
+                    select(Paper).where(
+                        Paper.source == "arxiv",
+                        Paper.external_id == normalized_id,
+                    )
+                )
+                reused = self._reuse_or_reject(existing, force=force)
+                if reused is not None:
+                    return reused
+                raise PaperProcessingError(
+                    details={"external_id": normalized_id, "status": "processing"}
+                ) from exc
+
+        if not INGESTION_REGISTRY.try_begin(paper.id):
+            self.session.rollback()
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper.id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
+
+        try:
+            paper.status = "processing"
+            paper.error = None
+            paper.processing_started_at = _now()
+            self.session.commit()
+        except Exception:
+            INGESTION_REGISTRY.end(paper.id)
+            raise
+
+        return self._process_paper(paper)
+
+    def _reuse_or_reject(
+        self, paper: Paper | None, *, force: bool = False
+    ) -> AddPaperResponse | None:
+        """Return a ready-paper response or raise for an in-flight paper.
+
+        Shared by the pre-lock snapshot and the post-lock re-check so both
+        enforce the same rules.  With ``force`` a ready paper is not reused
+        (and its index version mismatch is not an error: it is about to be
+        rebuilt), but an in-flight ingestion is still rejected.
+        """
+
+        if paper is None:
+            return None
+        if paper.status == "ready" and not force:
+            if paper.index_version != self.settings.index_version:
+                raise IndexVersionMismatchError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "paper_index_version": paper.index_version,
+                        "current_index_version": self.settings.index_version,
+                    }
+                )
+            return self._build_add_response(paper, reused=True)
+
+        if paper.status == "processing":
+            started = _as_aware(paper.processing_started_at)
+            stale = (
+                started is None
+                or (_now() - started).total_seconds()
+                > self.settings.processing_stale_seconds
+            )
+            if not stale:
+                raise PaperProcessingError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "status": paper.status,
+                    }
+                )
+
+        if INGESTION_REGISTRY.is_active(paper.id):
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper.id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
+        return None
+
+    def _create_paper(self, discovered) -> Paper:
+        published = discovered.published
+        return Paper(
+            source=discovered.source or "arxiv",
+            external_id=discovered.external_id,
+            title=discovered.title,
+            abstract=discovered.abstract,
+            authors=list(discovered.authors),
+            published_at=published,
+            year=published.year if published else None,
+            venue=discovered.venue,
+            doi=discovered.doi,
+            pdf_url=discovered.pdf_url,
+            status="processing",
+            index_version=self.settings.index_version,
+        )
+
+    def _update_from_discovery(self, paper: Paper, discovered) -> None:
+        paper.title = discovered.title or paper.title
+        paper.abstract = discovered.abstract or paper.abstract
+        paper.authors = list(discovered.authors) or paper.authors
+        paper.published_at = discovered.published or paper.published_at
+        if discovered.published is not None:
+            paper.year = discovered.published.year
+        paper.venue = discovered.venue or paper.venue
+        paper.doi = discovered.doi or paper.doi
+        paper.pdf_url = discovered.pdf_url or paper.pdf_url
+
+    def _process_paper(self, paper: Paper) -> AddPaperResponse:
+        if not paper.pdf_url:
+            INGESTION_REGISTRY.end(paper.id)
+            return self._fail(
+                paper,
+                "No PDF URL available for this paper.",
+                code="missing_pdf",
+            )
+
+        document_id = uuid.uuid4()
+        request = IngestionRequest(
+            paper_id=paper.id,
+            document_id=document_id,
+            external_id=paper.external_id,
+            pdf_url=paper.pdf_url,
+            title=paper.title,
+            authors=list(paper.authors or []),
+            data_dir=self.settings.data_dir,
+            deadline_seconds=self.settings.ingestion_deadline_seconds,
+        )
+
+        started_at = time.perf_counter()
+        try:
+            result = _run_with_deadline(
+                self.services.rag.ingestion.process,
+                request,
+                self.settings.ingestion_deadline_seconds,
+                cancel_grace_seconds=self.settings.ingestion_cancel_grace_seconds,
+                kill_grace_seconds=self.settings.ingestion_kill_grace_seconds,
+                on_finished=lambda: INGESTION_REGISTRY.end(paper.id),
+            )
+        except IngestionDeadlineExceeded:
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+            self._fail(
+                paper,
+                "Ingestion deadline exceeded.",
+                code="ingestion_timeout",
+                processing_time_ms=elapsed,
+            )
+            raise UpstreamTimeoutError(
+                "Ingestion deadline exceeded.",
+                code="ingestion_timeout",
+                details={"paper_id": str(paper.id)},
+            ) from None
+        except AppError as exc:
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+            self._fail(
+                paper,
+                exc.message,
+                code=exc.code,
+                processing_time_ms=elapsed,
+            )
+            raise
+        except PipelineError as exc:
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+            response = self._fail(
+                paper,
+                exc.message,
+                code=exc.code,
+                processing_time_ms=elapsed,
+            )
+            if "timeout" in exc.code.lower():
+                raise UpstreamTimeoutError(
+                    exc.message,
+                    code=exc.code,
+                    details=exc.details,
+                ) from exc
+            return response
+        except Exception as exc:
+            logger.exception("Unexpected ingestion failure for paper %s", paper.id)
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+            self._fail(
+                paper,
+                "Ingestion failed unexpectedly.",
+                code="internal_error",
+                processing_time_ms=elapsed,
+            )
+            raise AppError(
+                "Ingestion failed unexpectedly.",
+                code="internal_error",
+                status_code=500,
+            ) from exc
+
+        elapsed = result.processing_time_ms
+        if elapsed is None:
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+
+        try:
+            self._validate_result(result)
+            self._persist_result(paper, request, result)
+        except IngestionError as exc:
+            return self._fail(
+                paper,
+                exc.message,
+                code=exc.code,
+                processing_time_ms=elapsed,
+            )
+        except Exception as exc:
+            self._fail(
+                paper,
+                "Failed to store ingestion result.",
+                code="persistence_failed",
+                processing_time_ms=elapsed,
+            )
+            raise AppError(
+                "Failed to store ingestion result.",
+                code="persistence_failed",
+                status_code=500,
+            ) from exc
+        return self._build_add_response(paper, processing_time_ms=elapsed)
+
+    def _validate_result(self, result: IngestionResult) -> None:
+        if not result.chunks:
+            raise IngestionError(
+                "No extractable text found in PDF.",
+                code="no_extractable_text",
+            )
+        if result.embedding_model != MINILM_EMBEDDING_MODEL:
+            raise IngestionError(
+                "Only all-MiniLM-L6-v2 embeddings are supported.",
+                code="embedding_model_mismatch",
+                details={
+                    "expected": MINILM_EMBEDDING_MODEL,
+                    "actual": result.embedding_model,
+                },
+            )
+        if result.embedding_dim != MINILM_EMBEDDING_DIM:
+            raise IngestionError(
+                "Only 384-dimensional embeddings are supported.",
+                code="embedding_dimension_mismatch",
+                details={
+                    "expected": MINILM_EMBEDDING_DIM,
+                    "actual": result.embedding_dim,
+                },
+            )
+        checks = (
+            (
+                result.index_version,
+                self.settings.index_version,
+                "index_version_mismatch",
+                "index version",
+            ),
+            (
+                result.embedding_model,
+                self.settings.embedding_model,
+                "embedding_model_mismatch",
+                "embedding model",
+            ),
+            (
+                result.embedding_revision,
+                self.settings.embedding_revision,
+                "embedding_revision_mismatch",
+                "embedding revision",
+            ),
+            (
+                result.embedding_dim,
+                self.settings.embedding_dim,
+                "embedding_dimension_mismatch",
+                "embedding dimension",
+            ),
+            (
+                result.embedding_normalized,
+                self.settings.embedding_normalized,
+                "embedding_normalization_mismatch",
+                "embedding normalization",
+            ),
+            (
+                result.chunking_version,
+                self.settings.chunking_version,
+                "chunking_version_mismatch",
+                "chunking version",
+            ),
+        )
+        for actual, expected, code, label in checks:
+            if actual != expected:
+                raise IngestionError(
+                    f"Ingestion {label} does not match the configured value.",
+                    code=code,
+                    details={"expected": expected, "actual": actual},
+                )
+        indices = [draft.chunk_index for draft in result.chunks]
+        if len(set(indices)) != len(indices):
+            raise IngestionError(
+                "Ingestion returned duplicate chunk indices.",
+                code="duplicate_chunk_index",
+            )
+        for draft in result.chunks:
+            if len(draft.embedding) != result.embedding_dim:
+                raise IngestionError(
+                    "A chunk embedding has the wrong dimension.",
+                    code="embedding_dimension_mismatch",
+                )
+
+    def _persist_result(
+        self,
+        paper: Paper,
+        request: IngestionRequest,
+        result: IngestionResult,
+    ) -> None:
+        existing = self.session.scalar(
+            select(Document)
+            .options(selectinload(Document.chunks))
+            .where(Document.paper_id == paper.id)
+        )
+        if existing is not None and self._can_reuse(existing, result):
+            document = existing
+            self._apply_document(document, result)
+            self._sync_chunks(document, result)
+        else:
+            self._invalidate_stale_answers(paper.id)
+            if existing is not None:
+                self.session.delete(existing)
+                self.session.flush()
+            document = self._new_document(paper, request, result)
+            self.session.add(document)
+            self.session.flush()
+            for draft in result.chunks:
+                self.session.add(self._new_chunk(document, paper, draft, result))
+
+        paper.status = "ready"
+        paper.error = None
+        paper.index_version = result.index_version
+        paper.processing_started_at = None
+        self.session.commit()
+
+    def _can_reuse(self, document: Document, result: IngestionResult) -> bool:
+        if document.status != "extracted":
+            return False
+        if document.content_hash != result.content_hash:
+            return False
+        configuration = (
+            document.parser_name == (result.parser_name or "unknown"),
+            document.parser_version == (result.parser_version or "unknown"),
+            document.embedding_model == result.embedding_model,
+            document.embedding_revision == result.embedding_revision,
+            document.embedding_dim == result.embedding_dim,
+            document.embedding_normalized == result.embedding_normalized,
+            document.chunking_version == result.chunking_version,
+            document.index_version == result.index_version,
+        )
+        if not all(configuration):
+            return False
+        chunks = sorted(document.chunks, key=lambda item: item.chunk_index)
+        if len(chunks) != len(result.chunks):
+            return False
+        for chunk, draft in zip(chunks, result.chunks, strict=True):
+            if chunk.chunk_index != draft.chunk_index or chunk.text != draft.text:
+                return False
+        return True
+
+    def _apply_document(
+        self,
+        document: Document,
+        result: IngestionResult,
+    ) -> None:
+        document.storage_path = result.storage_path
+        document.page_count = result.page_count
+        document.references_json = result.references
+        document.parser_name = result.parser_name or "unknown"
+        document.parser_version = result.parser_version or "unknown"
+        document.warnings = list(result.warnings)
+        document.embedding_model = result.embedding_model
+        document.embedding_revision = result.embedding_revision
+        document.embedding_dim = result.embedding_dim
+        document.embedding_normalized = result.embedding_normalized
+        document.chunking_version = result.chunking_version
+        document.index_version = result.index_version
+        document.status = "extracted"
+        document.extracted_at = _now()
+
+    def _sync_chunks(
+        self,
+        document: Document,
+        result: IngestionResult,
+    ) -> None:
+        chunks = {chunk.chunk_index: chunk for chunk in document.chunks}
+        for draft in result.chunks:
+            chunk = chunks[draft.chunk_index]
+            chunk.section_path = draft.section_path
+            chunk.section_level = draft.section_level
+            chunk.page_start = draft.page_start
+            chunk.page_end = draft.page_end
+            chunk.char_start = draft.char_start
+            chunk.char_end = draft.char_end
+            chunk.token_count = draft.token_count
+            chunk.embedding = draft.embedding
+            chunk.embedding_model = result.embedding_model
+            chunk.embedding_revision = result.embedding_revision
+            chunk.embedding_dim = result.embedding_dim
+            chunk.embedding_normalized = result.embedding_normalized
+            chunk.index_version = result.index_version
+            chunk.chunking_version = result.chunking_version
+            chunk.quality_flags = draft.quality_flags
+            chunk.metadata_json = draft.metadata
+
+    def _new_document(
+        self,
+        paper: Paper,
+        request: IngestionRequest,
+        result: IngestionResult,
+    ) -> Document:
+        return Document(
+            id=request.document_id,
+            paper_id=paper.id,
+            storage_path=result.storage_path,
+            content_hash=result.content_hash,
+            page_count=result.page_count,
+            references_json=result.references,
+            parser_name=result.parser_name or "unknown",
+            parser_version=result.parser_version or "unknown",
+            warnings=list(result.warnings),
+            embedding_model=result.embedding_model,
+            embedding_revision=result.embedding_revision,
+            embedding_dim=result.embedding_dim,
+            embedding_normalized=result.embedding_normalized,
+            chunking_version=result.chunking_version,
+            index_version=result.index_version,
+            status="extracted",
+            extracted_at=_now(),
+        )
+
+    def _new_chunk(self, document, paper, draft, result) -> Chunk:
+        chunk_id = uuid.uuid5(CHUNK_NAMESPACE, f"{document.id}:{draft.chunk_index}")
+        return Chunk(
+            id=chunk_id,
+            document_id=document.id,
+            paper_id=paper.id,
+            chunk_index=draft.chunk_index,
+            section_path=draft.section_path,
+            section_level=draft.section_level,
+            page_start=draft.page_start,
+            page_end=draft.page_end,
+            char_start=draft.char_start,
+            char_end=draft.char_end,
+            token_count=draft.token_count,
+            text=draft.text,
+            embedding=draft.embedding,
+            embedding_model=result.embedding_model,
+            embedding_revision=result.embedding_revision,
+            embedding_dim=result.embedding_dim,
+            embedding_normalized=result.embedding_normalized,
+            index_version=result.index_version,
+            chunking_version=result.chunking_version,
+            quality_flags=draft.quality_flags,
+            metadata_json=draft.metadata,
+        )
+
+    def _invalidate_stale_answers(self, paper_id: uuid.UUID) -> None:
+        answers = self.session.scalars(
+            select(Answer)
+            .join(Query, Answer.query_id == Query.id)
+            .where(Query.paper_id == paper_id)
+        ).all()
+        for answer in answers:
+            if answer.verification_status not in {"verified", "partial"}:
+                continue
+            payload = dict(answer.answer_json or {})
+            payload["stale"] = True
+            payload["stale_reason"] = "paper_reprocessed"
+            payload["previous_verification_status"] = answer.verification_status
+            answer.answer_json = payload
+            answer.verification_status = "failed"
+
+    def _fail(
+        self,
+        paper: Paper,
+        message: str,
+        *,
+        code: str,
+        processing_time_ms: int | None = None,
+    ) -> AddPaperResponse:
+        self.session.rollback()
+        stored = self.session.get(Paper, paper.id)
+        if stored is None:
+            raise PaperNotFoundError(details={"paper_id": str(paper.id)})
+        stored.status = "failed"
+        stored.error = f"{code}: {message}" if code else message
+        stored.processing_started_at = None
+        self.session.commit()
+        return self._build_add_response(stored, processing_time_ms=processing_time_ms)
+
+    def _build_add_response(
+        self,
+        paper: Paper,
+        *,
+        processing_time_ms: int | None = None,
+        reused: bool | None = None,
+    ) -> AddPaperResponse:
+        document = self.session.scalar(
+            select(Document).where(Document.paper_id == paper.id)
+        )
+        chunk_count = self.session.scalar(
+            select(func.count(Chunk.id)).where(Chunk.paper_id == paper.id)
+        )
+        references_count = len(document.references_json or []) if document else 0
+        return AddPaperResponse(
+            paper_id=paper.id,
+            status=paper.status,
+            document_id=document.id if document else None,
+            chunk_count=int(chunk_count or 0),
+            references_count=references_count,
+            processing_time_ms=processing_time_ms,
+            error=paper.error,
+            reused=reused,
+        )
+
+    def list_papers(self, limit: int, offset: int) -> PaperListResponse:
+        papers = (
+            self.session.scalars(
+                select(Paper)
+                .options(selectinload(Paper.document))
+                .order_by(Paper.added_at.desc(), Paper.created_at.desc())
+                .offset(offset)
+                .limit(limit)
+            )
+            .unique()
+            .all()
+        )
+        items = []
+        for paper in papers:
+            chunk_count = self.session.scalar(
+                select(func.count(Chunk.id)).where(Chunk.paper_id == paper.id)
+            )
+            references_count = (
+                len(paper.document.references_json or []) if paper.document else 0
+            )
+            items.append(
+                PaperSummary(
+                    paper_id=paper.id,
+                    title=paper.title,
+                    status=paper.status,
+                    chunk_count=int(chunk_count or 0),
+                    references_count=references_count,
+                    added_at=paper.added_at,
+                )
+            )
+        return PaperListResponse(items=items)
+
+    def get_paper(self, paper_id: uuid.UUID) -> PaperDetail:
+        paper = self.session.scalar(
+            select(Paper)
+            .options(selectinload(Paper.document))
+            .where(Paper.id == paper_id)
+        )
+        if paper is None:
+            raise PaperNotFoundError(details={"paper_id": str(paper_id)})
+        chunk_count = self.session.scalar(
+            select(func.count(Chunk.id)).where(Chunk.paper_id == paper.id)
+        )
+        document = paper.document
+        document_info = None
+        references: list[Any] = []
+        if document is not None:
+            references = list(document.references_json or [])
+            document_info = DocumentInfo(
+                document_id=document.id,
+                status=document.status,
+                page_count=document.page_count,
+                content_hash=document.content_hash,
+                parser_name=document.parser_name,
+                parser_version=document.parser_version,
+                warnings=list(document.warnings or []),
+                extracted_at=document.extracted_at,
+                error=document.error,
+            )
+        return PaperDetail(
+            paper_id=paper.id,
+            external_id=paper.external_id,
+            source=paper.source,
+            title=paper.title,
+            abstract=paper.abstract,
+            authors=list(paper.authors or []),
+            published_at=paper.published_at,
+            year=paper.year,
+            venue=paper.venue,
+            doi=paper.doi,
+            pdf_url=paper.pdf_url,
+            status=paper.status,
+            error=paper.error,
+            index_version=paper.index_version,
+            processing_started_at=paper.processing_started_at,
+            added_at=paper.added_at,
+            document=document_info,
+            chunk_count=int(chunk_count or 0),
+            references=references,
+        )

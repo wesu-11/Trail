@@ -96,6 +96,28 @@ export const backendSchemas = {
   },
   "AskCitation": {
     "properties": {
+      "char_end": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char End"
+      },
+      "char_start": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char Start"
+      },
       "chunk_id": {
         "format": "uuid",
         "title": "Chunk Id",
