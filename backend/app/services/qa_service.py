@@ -33,6 +33,17 @@ INSUFFICIENT_MESSAGE = (
 )
 
 
+def _unique_occurrence(text: str, quote: str) -> int | None:
+    """Offset of ``quote`` in ``text`` iff it occurs exactly once (overlaps count)."""
+
+    if not quote:
+        return None
+    first = text.find(quote)
+    if first < 0 or text.find(quote, first + 1) >= 0:
+        return None
+    return first
+
+
 class QAService:
     def __init__(self, session: Session, services, settings: Settings):
         self.session = session
@@ -321,12 +332,36 @@ class QAService:
         citation: ValidatedCitation,
         chunk: RetrievedChunk,
     ) -> ValidatedCitation:
-        offset = chunk.text.find(citation.quote)
-        char_start = citation.char_start
-        char_end = citation.char_end
-        if offset >= 0 and chunk.char_start is not None:
-            char_start = chunk.char_start + offset
-            char_end = char_start + len(citation.quote)
+        """Convert a validator span to document offsets.
+
+        Validator spans are chunk-relative (see ``ValidatedCitation``).  Use
+        the validated span when it slices the chunk to the stored quote;
+        otherwise fall back to ``str.find`` only when the quote occurs
+        exactly once in the chunk — an ambiguous match must not guess an
+        occurrence.  The result is a document offset, or ``None`` when no
+        unique span is known or the chunk's document offset is unknown —
+        chunk-relative values must never leak into persistence or API
+        responses, which share the document-offset meaning.
+        """
+
+        start = citation.char_start
+        end = citation.char_end
+        span_valid = (
+            start is not None
+            and end is not None
+            and 0 <= start < end <= len(chunk.text)
+            and chunk.text[start:end] == citation.quote
+        )
+        if not span_valid:
+            offset = _unique_occurrence(chunk.text, citation.quote)
+            if offset is not None:
+                start, end = offset, offset + len(citation.quote)
+                span_valid = True
+        if span_valid and chunk.char_start is not None:
+            char_start = chunk.char_start + start
+            char_end = chunk.char_start + end
+        else:
+            char_start = char_end = None
         return replace(
             citation,
             support_status="verified",
@@ -462,6 +497,8 @@ class QAService:
             section_path=chunk.section_path,
             page_start=chunk.page_start,
             page_end=chunk.page_end,
+            char_start=citation.char_start,
+            char_end=citation.char_end,
             quote=citation.quote,
             support_status=citation.support_status,
         )

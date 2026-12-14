@@ -28,6 +28,10 @@ class AskCitation(BaseModel):
     section_path: str | None = None
     page_start: int | None = None
     page_end: int | None = None
+    # Document-relative character offsets of the quote (None when the
+    # chunk's document offset is unknown).  Never chunk-relative.
+    char_start: int | None = None
+    char_end: int | None = None
     quote: str
     support_status: Literal["verified", "unsupported"]
 

@@ -635,7 +635,8 @@ def test_spaced_quote_matches_concatenated_extraction(validator):
     # The citation is the exact source span, not the model's spaced wording.
     assert citation.quote in source.text
     assert " " not in citation.quote
-    assert source.text[citation.char_start : citation.char_end] or True
+    assert citation.char_start is not None and citation.char_end is not None
+    assert source.text[citation.char_start : citation.char_end] == citation.quote
 
 
 def test_quote_tolerates_space_before_punctuation(validator):
@@ -891,3 +892,108 @@ def test_attention_weighted_sum_claim_is_verified_end_to_end():
     assert span.text[span.text.find(citation.quote) :][: len(citation.quote)] == (
         citation.quote
     )
+
+
+# -- source spans and quote selection --------------------------------------
+
+
+def test_verified_citation_records_the_source_span(validator, chunk):
+    result = validator.validate(
+        _output(
+            [
+                {
+                    "text": "The dropout rate is 0.5.",
+                    "chunk_id": str(chunk.chunk_id),
+                    "quote": "dropout rate of 0.5",
+                }
+            ]
+        ),
+        [chunk],
+    )
+    citation = result.citations[0]
+    assert citation.char_start is not None and citation.char_end is not None
+    assert chunk.text[citation.char_start : citation.char_end] == citation.quote
+
+
+def test_tolerant_citation_span_is_the_exact_source_text(validator):
+    source = make_chunk(text=ATTENTION_CONCATENATED)
+    result = _claim(
+        validator,
+        source,
+        "Sequence transduction models use recurrent or convolutional networks.",
+        "The dominant sequence transduction models are based on complex "
+        "recurrent or convolutional",
+    )
+    citation = result.citations[0]
+    assert citation.verification_method == "whitespace_tolerant_quote_match"
+    assert source.text[citation.char_start : citation.char_end] == citation.quote
+
+
+def test_ellipsis_quote_is_rejected(validator, chunk):
+    result = _claim(
+        validator,
+        chunk,
+        "Dropout is used in every layer.",
+        "dropout rate of 0.5 ... in every layer",
+    )
+    assert result.claims[0].reason == "quote_not_found"
+    assert result.verification_status == "insufficient"
+
+
+def test_quote_stitched_from_two_chunks_is_rejected(validator):
+    first = make_chunk(text="The encoder uses dropout in every layer.")
+    second = make_chunk(text="The decoder uses layer normalization.")
+    result = validator.validate(
+        _output(
+            [
+                {
+                    "text": "The encoder uses dropout and the decoder uses layer "
+                    "normalization.",
+                    "chunk_id": str(first.chunk_id),
+                    "quote": "The encoder uses dropout in every layer. The decoder "
+                    "uses layer normalization",
+                }
+            ]
+        ),
+        [first, second],
+    )
+    assert result.claims[0].reason == "quote_not_found"
+    assert result.citations == []
+
+
+def test_quote_from_another_chunk_is_rejected(validator):
+    cited = make_chunk(text="The optimizer is Adam.")
+    other = make_chunk(text="We use a dropout rate of 0.5 in every layer.")
+    result = validator.validate(
+        _output(
+            [
+                {
+                    "text": "Dropout is 0.5.",
+                    "chunk_id": str(cited.chunk_id),
+                    "quote": "dropout rate of 0.5",
+                }
+            ]
+        ),
+        [cited, other],
+    )
+    assert result.claims[0].reason == "quote_not_found"
+
+
+def test_claim_quote_must_come_from_its_assigned_chunk(validator):
+    first = make_chunk(text="We train with Adam for 100 epochs.")
+    second = make_chunk(text="We use a batch size of 1024 images.")
+    result = validator.validate(
+        _output(
+            [
+                {
+                    "text": "Training uses batches of 1024 images.",
+                    "chunk_id": str(first.chunk_id),
+                    "quote": "We use a batch size of 1024 images",
+                }
+            ]
+        ),
+        [first, second],
+    )
+    # The quote exists in a retrieved chunk, but not in the one the claim cites.
+    assert result.claims[0].reason == "quote_not_found"
+    assert result.verification_status == "insufficient"

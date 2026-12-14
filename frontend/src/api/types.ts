@@ -236,6 +236,10 @@ export interface Citation {
   section_path?: string | null
   page_start?: number | null
   page_end?: number | null
+  /** Document-relative offset of the quote in the paper text (null if unknown). */
+  char_start?: number | null
+  /** Document-relative end offset of the quote in the paper text (null if unknown). */
+  char_end?: number | null
   /** Required exact quote from the chunk. */
   quote: string
   /** Required. Only verified citations are returned to clients. */

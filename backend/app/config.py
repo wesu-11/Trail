@@ -82,7 +82,8 @@ class Settings(BaseSettings):
     embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"
-    chunking_version: str = "v1"
+    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION.
+    chunking_version: str = "v2"
     text_normalization_version: str = "v1"
     index_version_override: str | None = None
 
@@ -91,7 +92,8 @@ class Settings(BaseSettings):
     # also works).  Kept in sync with rag.generation.DEFAULT_MODEL; the backend
     # must not import the rag package from its configuration.
     llm_model: str = "gemini-3.5-flash-lite"
-    prompt_version: str = "v1"
+    # v2: strict verbatim/contiguous quote instructions in rag.context.
+    prompt_version: str = "v2"
 
     rag_services_factory: str = "rag.services:build_services"
 

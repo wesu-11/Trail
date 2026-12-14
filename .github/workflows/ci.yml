@@ -52,13 +52,15 @@ jobs:
       - name: Install backend and RAG dependencies
         run: python -m pip install -r backend/requirements.txt
 
+      # test_real_paper_integration.py is excluded: it needs a model download
+      # plus a live database and is covered by the opt-in suite locally.
+      # test_real_papers.py runs here: the paper PDFs are not committed, so
+      # the tests download them from arXiv into a temporary directory and
+      # verify them against the committed SHA256SUMS manifest, failing loudly
+      # on any error. No PDF artifacts are uploaded or cached.
       - name: Run RAG tests
         working-directory: rag
         run: python -m pytest --ignore=tests/test_real_paper_integration.py
-
-      - name: Run RAG tests
-        working-directory: rag
-        run: python -m pytest
 
       - name: Run Ruff lint checks
         run: python -m ruff check backend rag

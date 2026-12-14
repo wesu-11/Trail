@@ -19,3 +19,8 @@ build/
 
 # Local downloaded papers and runtime data
 data/
+
+# Real-paper test PDFs are downloaded (checksum-verified) at test time and
+# must not be redistributed from this repository; the manifest and README in
+# this directory are the committed artifacts.
+rag/tests/fixtures/papers/*.pdf

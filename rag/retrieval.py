@@ -10,6 +10,7 @@ same filters: the requested paper IDs and the paper's current index version.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
@@ -51,7 +52,82 @@ def _cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
     return dot / (left_norm * right_norm)
 
 
+# Table-fragment policy -------------------------------------------------------
+#
+# Header-less table continuation chunks (flagged ``table_fragment`` at
+# ingestion) carry bare rows without their column headers or surrounding
+# prose.  They are valuable evidence for table-related questions but must not
+# crowd out prose evidence for ordinary questions.  Retrieval therefore
+# fetches a wider pool and, for non-table questions, caps fragments to a
+# small fill-in share; table-related questions keep pure score order.
+
+_TABLE_POOL_FACTOR = 4
+_TABLE_QUERY_TERMS = frozenset(
+    {
+        "acc",
+        "accuracy",
+        "benchmark",
+        "benchmarks",
+        "bleu",
+        "compare",
+        "compared",
+        "comparison",
+        "dataset",
+        "datasets",
+        "flops",
+        "map",
+        "parameters",
+        "params",
+        "performance",
+        "result",
+        "results",
+        "score",
+        "scores",
+        "table",
+        "tables",
+        "throughput",
+    }
+)
+_QUERY_TOKEN_RE = re.compile(r"[a-z0-9.]+")
+
+
+def _is_table_query(question: str) -> bool:
+    tokens = _QUERY_TOKEN_RE.findall(question.lower())
+    if any(any(character.isdigit() for character in token) for token in tokens):
+        return True
+    return any(token in _TABLE_QUERY_TERMS for token in tokens)
+
+
+def _is_table_fragment_chunk(chunk: RetrievedChunk) -> bool:
+    flags = (chunk.metadata or {}).get("quality_flags") or {}
+    return bool(flags.get("table_fragment"))
+
+
+def _apply_table_policy(
+    ranked: Sequence[RetrievedChunk], question: str, limit: int
+) -> list[RetrievedChunk]:
+    """Select top-``limit`` from a score-ranked pool under the fragment policy."""
+
+    if limit <= 0 or not ranked:
+        return []
+    if _is_table_query(question):
+        return list(ranked[:limit])
+    plain = [chunk for chunk in ranked if not _is_table_fragment_chunk(chunk)]
+    fragments = [chunk for chunk in ranked if _is_table_fragment_chunk(chunk)]
+    selected = plain[:limit]
+    if len(selected) < limit and fragments:
+        cap = 1 if limit <= 3 else max(1, limit // 4)
+        selected = selected + fragments[: min(cap, limit - len(selected))]
+    return sorted(selected, key=lambda chunk: chunk.score, reverse=True)
+
+
 def _to_retrieved(chunk: Any, score: float) -> RetrievedChunk:
+    metadata = dict(chunk.metadata_json or {})
+    # Surface chunk quality flags (e.g. table_fragment) to callers; stored
+    # chunk rows carry them in their own column, not in metadata_json.
+    quality_flags = getattr(chunk, "quality_flags", None)
+    if quality_flags:
+        metadata.setdefault("quality_flags", dict(quality_flags))
     return RetrievedChunk(
         chunk_id=chunk.id,
         paper_id=chunk.paper_id,
@@ -64,7 +140,7 @@ def _to_retrieved(chunk: Any, score: float) -> RetrievedChunk:
         char_start=chunk.char_start,
         char_end=chunk.char_end,
         token_count=chunk.token_count,
-        metadata=dict(chunk.metadata_json or {}),
+        metadata=metadata,
     )
 
 
@@ -132,9 +208,16 @@ class PgVectorRetriever:
         try:
             dialect = session.get_bind().dialect.name
             self._reject_incompatible_index(session, ids, index_version)
+            # Fetch a wider pool so the table-fragment policy can demote
+            # header-less fragments without starving the result set.
+            pool_limit = limit * _TABLE_POOL_FACTOR
             if dialect == "postgresql":
-                return self._postgres(session, ids, index_version, limit, vector)
-            return self._python_cosine(session, ids, index_version, limit, vector)
+                ranked = self._postgres(session, ids, index_version, pool_limit, vector)
+            else:
+                ranked = self._python_cosine(
+                    session, ids, index_version, pool_limit, vector
+                )
+            return _apply_table_policy(ranked, question, limit)
         except RetrievalError:
             raise
         except Exception as exc:  # noqa: BLE001 - database errors become retrieval errors

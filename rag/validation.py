@@ -567,6 +567,9 @@ class TrailCitationValidator:
                     quote=source_quote,
                     support_status="verified",
                     verification_method=method,
+                    # Chunk-relative source span of the stored quote.
+                    char_start=span_start,
+                    char_end=span_end,
                 )
             )
 

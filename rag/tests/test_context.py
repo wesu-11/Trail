@@ -68,3 +68,13 @@ def test_no_usable_chunks_when_budget_too_small():
     assert bundle.prompt == ""
     assert bundle.chunks == []
     assert "no_usable_chunks" in bundle.warnings
+
+
+def test_prompt_states_exact_quote_rules():
+    chunk = make_chunk(text="We use a dropout rate of 0.5.")
+    prompt = TrailContextBuilder().build([chunk], "What dropout rate?").prompt
+    # The quote rules the validator enforces must be stated to the model.
+    assert "verbatim" in prompt
+    assert "contiguous" in prompt
+    assert "no ellipses" in prompt
+    assert "one claim per source" in prompt

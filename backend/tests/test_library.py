@@ -151,7 +151,7 @@ def test_add_paper_normalizes_url_and_reuses(client, bundle, db_session):
             False,
             "embedding_normalization_mismatch",
         ),
-        ("chunking_version", "v2", "chunking_version_mismatch"),
+        ("chunking_version", "v99", "chunking_version_mismatch"),
     ],
 )
 def test_ingestion_metadata_mismatch_marks_failed(

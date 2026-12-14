@@ -70,7 +70,7 @@ def test_end_to_end_ingestion(tmp_path, fake_embedder) -> None:
     assert result.embedding_normalized is True
     assert result.embedding_revision == "test-revision"
     assert result.index_version == fake_embedder.index_version
-    assert result.chunking_version == "v1"
+    assert result.chunking_version == "v2"
     assert result.page_count == 2
     assert len(result.references) == 2
     assert result.parser_name == "pdfplumber"
