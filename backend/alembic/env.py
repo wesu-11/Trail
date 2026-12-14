@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+import sys
 from logging.config import fileConfig
+from pathlib import Path
 
 from sqlalchemy import engine_from_config, pool
 
-import app.models  # noqa: F401
-from alembic import context
-from app.config import get_settings
-from app.db import Base
+# ``app`` lives in ``backend/`` (the parent of this ``alembic/`` directory).
+# Anchoring to ``__file__`` -- not the process working directory -- means
+# Alembic works the same from the repo root, from ``backend/``, or via
+# ``alembic -c backend/alembic.ini``.  ``get_settings`` likewise resolves the
+# repository-root ``.env`` from its own file location.
+_BACKEND_DIR = str(Path(__file__).resolve().parents[1])
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
+import app.models  # noqa: F401,E402
+from alembic import context  # noqa: E402
+from app.config import get_settings  # noqa: E402
+from app.db import Base  # noqa: E402
 
 config = context.config
 

@@ -265,14 +265,17 @@ def test_ask_route_missing_paper_is_404(app_env):
     assert response.json()["error"]["code"] == "paper_not_found"
 
 
-def test_build_generator_selects_provider(monkeypatch):
+def test_build_generator_selects_provider():
     settings = Settings(llm_provider="mock", rag_services_factory="")
     assert isinstance(build_generator(settings), MockLLMProvider)
 
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    gemini_settings = Settings(llm_provider="gemini", rag_services_factory="")
+    # Missing credential in settings -> unavailable, never a silent mock.
+    gemini_settings = Settings(
+        llm_provider="gemini", rag_services_factory="", gemini_api_key=None
+    )
     generator = build_generator(gemini_settings)
     assert generator.provider_name == "unavailable"
+    assert not isinstance(generator, MockLLMProvider)
 
 
 ATTENTION_CONCATENATED = (

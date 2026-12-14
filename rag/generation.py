@@ -11,14 +11,15 @@ provided:
 Every provider output is validated against the schema by
 ``validate_model_output`` before it can reach citation validation.  Invalid
 structured output is a *provider failure* (``GenerationError``), never an
-evidence abstention.  API keys are read from the environment only.
+evidence abstention.  API keys arrive through backend settings
+(``gemini_api_key``, a ``SecretStr``) and are passed in explicitly; this module
+never reads the process environment and never logs a key.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from typing import Any
 
@@ -237,31 +238,96 @@ class MockLLMProvider:
         return validate_model_output(output, schema)
 
 
+def _secret_value(value: Any) -> str:
+    """Return the plain value of a ``str``/``SecretStr``-like input (never logged)."""
+
+    if value is None:
+        return ""
+    get_secret_value = getattr(value, "get_secret_value", None)
+    if callable(get_secret_value):
+        return str(get_secret_value()).strip()
+    return str(value).strip()
+
+
+def _wrap_secret(text: str) -> Any:
+    """Wrap ``text`` in a pydantic ``SecretStr`` when pydantic is available.
+
+    The backend always provides pydantic; the fallback keeps this module
+    importable in a minimal RAG-only environment.  Either way the value is
+    stored privately and is never included in a repr.
+    """
+
+    try:
+        from pydantic import SecretStr
+    except ImportError:  # pragma: no cover - backend env always has pydantic
+        return text
+    return SecretStr(text)
+
+
+def _api_key_from_settings(settings: Any) -> str:
+    """Extract the Gemini key from backend *settings* (never the process environment).
+
+    Supports real ``Settings`` objects (``gemini_api_key`` as ``SecretStr``,
+    or a ``get_gemini_api_key()`` accessor) and simple test doubles carrying
+    a plain string under either attribute name.
+    """
+
+    raw = getattr(settings, "gemini_api_key", None)
+    if raw is not None:
+        return _secret_value(raw)
+    getter = getattr(settings, "get_gemini_api_key", None)
+    if callable(getter):
+        return _secret_value(getter())
+    return ""
+
+
 class GeminiLLMProvider:
-    """Gemini REST adapter.  Requires ``GEMINI_API_KEY`` in the environment."""
+    """Gemini REST adapter.
+
+    Requires an API key supplied explicitly (normally
+    ``Settings.gemini_api_key``, a ``SecretStr``).  A missing/empty key raises
+    ``GenerationError(code="provider_not_configured")`` -- there is no silent
+    fallback to a mock provider.
+    """
 
     provider_name = "gemini"
 
     def __init__(
         self,
-        api_key: str,
+        api_key: Any,
         model: str = DEFAULT_MODEL,
         *,
         base_url: str = DEFAULT_GEMINI_BASE_URL,
         timeout_seconds: float = 30.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        if not api_key:
+        key = _secret_value(api_key)
+        if not key:
             raise GenerationError(
-                "The Gemini provider requires an API key.",
+                "Gemini generation is unavailable: GEMINI_API_KEY is not set. "
+                "Configure gemini_api_key in backend settings (see .env.example).",
                 code="provider_not_configured",
                 retryable=False,
+                details={"missing": GEMINI_API_KEY_ENV, "provider": "gemini"},
             )
-        self.api_key = api_key
+        self._api_key = _wrap_secret(key)
         self.model_name = normalize_model_name(model) or DEFAULT_MODEL
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.transport = transport
+
+    @property
+    def api_key(self) -> str:
+        """The configured key as plain text (for the auth header only).
+
+        Stored internally as a masked ``SecretStr``; callers must never log
+        this value.
+        """
+
+        return _secret_value(self._api_key)
+
+    def __repr__(self) -> str:  # never include the key
+        return f"GeminiLLMProvider(model_name={self.model_name!r})"
 
     @classmethod
     def from_settings(
@@ -270,9 +336,8 @@ class GeminiLLMProvider:
         *,
         transport: httpx.BaseTransport | None = None,
     ) -> GeminiLLMProvider:
-        api_key = os.environ.get(GEMINI_API_KEY_ENV, "").strip()
         return cls(
-            api_key,
+            _api_key_from_settings(settings),
             model=getattr(settings, "llm_model", DEFAULT_MODEL) or DEFAULT_MODEL,
             timeout_seconds=getattr(settings, "llm_timeout_seconds", 30.0),
             transport=transport,
@@ -317,6 +382,24 @@ class GeminiLLMProvider:
             retryable=False,
         )
 
+    def _redact_details(self, details: dict[str, Any]) -> dict[str, Any]:
+        """Strip the API key from any upstream error text before logging/raising."""
+
+        key = self.api_key
+        if not key:
+            return details
+
+        def scrub(value: Any) -> Any:
+            if isinstance(value, str):
+                return value.replace(key, "[redacted]")
+            if isinstance(value, dict):
+                return {k: scrub(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [scrub(item) for item in value]
+            return value
+
+        return {name: scrub(value) for name, value in details.items()}
+
     def _request(
         self,
         prompt: str,
@@ -358,7 +441,7 @@ class GeminiLLMProvider:
                 json=payload,
             )
             if response.status_code >= 500:
-                details = _error_details(response)
+                details = self._redact_details(_error_details(response))
                 logger.warning("Gemini server error: %s", details)
                 raise GenerationError(
                     "The Gemini provider returned a server error.",
@@ -367,7 +450,7 @@ class GeminiLLMProvider:
                     details=details,
                 )
             if response.status_code >= 400:
-                details = _error_details(response)
+                details = self._redact_details(_error_details(response))
                 # Log Google's actual error so a 404 (bad model ID or endpoint)
                 # is diagnosable.  Headers and the API key are never logged.
                 logger.error(
