@@ -21,7 +21,7 @@ Trail uses a modular RAG pipeline with two main flows: document ingestion and qu
 
 ```mermaid
 flowchart LR
-    subgraph Ingestion["📥 Document Ingestion"]
+    subgraph Ingestion["Document Ingestion"]
         direction TB
         ArxivDiscovery["arXiv Discovery"]
         PDFDownload["PDF Download"]
@@ -37,7 +37,7 @@ flowchart LR
         SectionChunking --> EmbedModel
     end
 
-    subgraph Storage["💾 Persistent Storage"]
+    subgraph Storage["Persistent Storage"]
         direction TB
         PGVector["PostgreSQL + pgvector"]
         PaperTable["Papers"]
@@ -51,7 +51,7 @@ flowchart LR
         PGVector --> CitationTable
     end
 
-    subgraph QA["❓ Question Answering"]
+    subgraph QA["Question Answering"]
         direction TB
         QueryInput["Question + Paper ID"]
         QueryEmbed["Query Embedding<br/>MiniLM-L6-v2"]
@@ -71,7 +71,7 @@ flowchart LR
         CitationValidate --> FinalAnswer
     end
 
-    subgraph External["🌐 External Services"]
+    subgraph External["External Services"]
         direction TB
         ArxivAPI["arXiv API"]
         HuggingFace["Hugging Face<br/>Model Weights"]
