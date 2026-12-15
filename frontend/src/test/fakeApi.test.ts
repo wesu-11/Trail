@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '../errors'
-import { createMockClient } from './mockClient'
+import { ApiError } from '../api/errors'
+import { createFakeApi } from './fakeApi'
 
 function fastClient(addLatency = 0) {
-  return createMockClient({
+  return createFakeApi({
     latency: { health: 0, discovery: 0, add: addLatency, library: 0, paper: 0, search: 0, ask: 0 },
   })
 }
@@ -18,7 +18,7 @@ async function expectApiError(promise: Promise<unknown>, status: number, code: s
   return error as ApiError
 }
 
-describe('mockClient: discovery', () => {
+describe('fakeApi: discovery', () => {
   it('returns health status', async () => {
     await expect(fastClient().health()).resolves.toEqual({ status: 'ok' })
   })
@@ -110,7 +110,7 @@ describe('mockClient: discovery', () => {
   })
 })
 
-describe('mockClient: add and library', () => {
+describe('fakeApi: add and library', () => {
   it('rejects an empty external_id with 400', async () => {
     await expectApiError(fastClient().addLibraryPaper('  '), 400, 'invalid_external_id')
   })
@@ -193,7 +193,7 @@ describe('mockClient: add and library', () => {
   })
 })
 
-describe('mockClient: paper detail', () => {
+describe('fakeApi: paper detail', () => {
   it('404s for an unknown paper id', async () => {
     await expectApiError(fastClient().getPaper('nope'), 404, 'paper_not_found')
   })
@@ -222,7 +222,7 @@ describe('mockClient: paper detail', () => {
   })
 })
 
-describe('mockClient: search', () => {
+describe('fakeApi: search', () => {
   it('rejects an empty query with 400', async () => {
     const api = fastClient()
     const { paper_id } = await api.addLibraryPaper('1706.03762')
@@ -266,7 +266,7 @@ describe('mockClient: search', () => {
   })
 })
 
-describe('mockClient: ask', () => {
+describe('fakeApi: ask', () => {
   it('rejects an empty question with 400', async () => {
     const api = fastClient()
     const { paper_id } = await api.addLibraryPaper('1706.03762')

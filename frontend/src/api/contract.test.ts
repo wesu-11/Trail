@@ -23,7 +23,7 @@ import Ajv from 'ajv'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { backendSchemas } from './contracts/backendSchemas'
 import { ApiError } from './errors'
-import { createMockClient } from './mock/mockClient'
+import { createFakeApi } from '../test/fakeApi'
 import type {
   AddPaperRequest,
   AddPaperResponse,
@@ -138,7 +138,7 @@ function expectOnlySchemaKeys(schemaName: SchemaName, value: object): void {
 }
 
 function fastClient() {
-  return createMockClient({
+  return createFakeApi({
     latency: { health: 0, discovery: 0, add: 0, library: 0, paper: 0, search: 0, ask: 0 },
   })
 }

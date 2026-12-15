@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useApi } from '../api/context'
-import { setApiMode, useApiMode } from '../api/mode'
 import { ResearchBackground } from './ResearchBackground'
 
 function TrailMark() {
@@ -21,34 +20,10 @@ function TrailMark() {
   )
 }
 
-function ApiModeToggle() {
-  const mode = useApiMode()
-  return (
-    <div role="group" aria-label="API mode" className="flex items-center gap-2 text-xs">
-      {(['mock', 'real'] as const).map((value, index) => (
-        <span key={value} className="flex items-center gap-2">
-          {index > 0 && <span className="text-zinc-700">/</span>}
-          <button
-            type="button"
-            aria-pressed={mode === value}
-            onClick={() => setApiMode(value)}
-            className={`transition-colors ${
-              mode === value ? 'text-zinc-200' : 'text-zinc-600 hover:text-zinc-400'
-            }`}
-          >
-            {value === 'mock' ? 'Mock' : 'Real'}
-          </button>
-        </span>
-      ))}
-    </div>
-  )
-}
-
 function HealthIndicator() {
   const api = useApi()
-  const mode = useApiMode()
   const health = useQuery({
-    queryKey: ['health', mode],
+    queryKey: ['health'],
     queryFn: () => api.health(),
     retry: false,
     refetchInterval: 60_000,
@@ -56,23 +31,29 @@ function HealthIndicator() {
 
   const ok = health.data?.status === 'ok'
   const failed = health.isError
-  const color = ok ? 'bg-emerald-400/80' : failed ? 'bg-red-500/80' : 'bg-zinc-600'
+  const color = ok ? 'bg-emerald-300/60' : failed ? 'bg-red-400/60' : 'bg-zinc-600'
+  const text = ok ? 'text-zinc-500' : failed ? 'text-red-300/70' : 'text-zinc-600'
   const label = ok ? 'API reachable' : failed ? 'API unreachable' : 'Checking API…'
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 text-xs text-zinc-600"
-      title={`${label} (${mode})`}
+      className={`inline-flex items-center gap-2 rounded-full border border-zinc-800/60 bg-zinc-950/30 px-2.5 py-1 text-[11px] tracking-wide ${text}`}
+      title={label}
+      aria-label={label}
+      role="status"
       data-testid="health-indicator"
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${color} ${health.isFetching ? 'animate-pulse' : ''}`} />
+      <span
+        className={`h-1 w-1 rounded-full ${color} ${health.isFetching ? 'animate-pulse' : ''}`}
+        aria-hidden="true"
+      />
       <span className="hidden sm:inline">{label}</span>
     </span>
   )
 }
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `text-sm transition-colors ${isActive ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`
+  `text-[15px] font-medium transition-colors ${isActive ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`
 
 export function Layout() {
   const location = useLocation()
@@ -88,7 +69,7 @@ export function Layout() {
           <div className="flex items-center gap-7">
             <NavLink to="/" className="flex items-center gap-2 text-zinc-100">
               <TrailMark />
-              <span className="text-sm font-medium tracking-tight">Trail</span>
+              <span className="text-[15px] font-medium tracking-tight">Trail</span>
             </NavLink>
             <nav aria-label="Main" className="flex items-center gap-5">
               <NavLink to="/" end className={navLinkClass}>
@@ -101,7 +82,6 @@ export function Layout() {
           </div>
           <div className="flex items-center gap-4">
             <HealthIndicator />
-            <ApiModeToggle />
           </div>
         </div>
       </header>

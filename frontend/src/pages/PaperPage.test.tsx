@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/errors'
 import { AppRoutes } from '../routes'
-import { createMockClient, renderWithProviders } from '../test/utils'
+import { createFakeApi, renderWithProviders } from '../test/utils'
 
 function fastMock() {
-  return createMockClient({
+  return createFakeApi({
     latency: { health: 0, discovery: 0, add: 0, library: 0, paper: 0, search: 0, ask: 0 },
   })
 }

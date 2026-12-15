@@ -1,6 +1,4 @@
 import { createHttpClient } from './httpClient'
-import { getApiMode, type ApiMode } from './mode'
-import { createMockClient } from './mock/mockClient'
 import type {
   AddPaperResponse,
   AskRequest,
@@ -17,9 +15,8 @@ import type {
 
 /**
  * The single frontend contract for talking to the Trail backend.
- * One implementation talks HTTP (`httpClient`), one serves fixtures
- * (`mockClient`). Components only ever see this interface, so switching from
- * mock responses to the real backend is a mode change, not a code change.
+ * Components only ever see this interface; the application implementation is
+ * the HTTP client in `httpClient.ts`.
  */
 export interface TrailApi {
   /** GET /api/v1/health */
@@ -40,17 +37,10 @@ export interface TrailApi {
   getAnswer(answerId: string): Promise<AskResponse>
 }
 
-/**
- * One long-lived client per mode. Keeping both instances (instead of only the
- * active one) means switching Mock ↔ Real and back preserves the mock's
- * in-memory library, answers and processing state.
- */
-const clients: Partial<Record<ApiMode, TrailApi>> = {}
+/** One long-lived HTTP client for the whole application. */
+let api: TrailApi | null = null
 
-export function getApi(mode: ApiMode = getApiMode()): TrailApi {
-  const existing = clients[mode]
-  if (existing) return existing
-  const api: TrailApi = mode === 'real' ? createHttpClient() : createMockClient()
-  clients[mode] = api
+export function getApi(): TrailApi {
+  api ??= createHttpClient()
   return api
 }

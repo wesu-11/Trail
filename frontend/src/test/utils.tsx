@@ -6,7 +6,7 @@ import { ApiProvider } from '../api/ApiProvider'
 import type { TrailApi } from '../api/client'
 
 /**
- * Render UI with an explicit API client (a fast mock or a fake), a fresh
+ * Render UI with an explicit API client (a fake or a test double), a fresh
  * no-retry query client, and a memory router.
  */
 export function renderWithProviders(
@@ -37,5 +37,5 @@ export function renderWithProviders(
   return render(ui, { wrapper: Wrapper, ...renderOptions })
 }
 
-/** A mock client with zero simulated latency for fast, deterministic tests. */
-export { createMockClient } from '../api/mock/mockClient'
+/** Deterministic fake TrailApi with zero simulated latency for fast tests. */
+export { createFakeApi } from './fakeApi'

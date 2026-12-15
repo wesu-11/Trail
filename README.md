@@ -1,70 +1,196 @@
 # Trail
 
-**An AI-powered research intelligence platform.**
+A research intelligence platform for exploring academic papers.
 
-Trail helps researchers discover, understand, and connect academic research through semantic search and Retrieval-Augmented Generation (RAG).
+Trail lets you discover arXiv papers, build a searchable paper library, and ask questions grounded in a paper's content with verifiable citations.
 
-## Overview
+## Features
 
-Trail aims to simplify academic research by enabling users to search research papers, explore their contents, and retrieve insights across multiple documents.
+- **Discover:** Search arXiv by topic, author, or paper ID.
+- **Library:** Add papers, track processing status, and retry failed ingestion.
+- **Paper details:** Explore abstracts, extracted sections, metadata, and references.
+- **Semantic search:** Find relevant passages with section and page context.
+- **Cited Q&A:** Ask questions about a single paper and receive evidence-backed answers with validated citations.
+- **RAG evaluation:** Evaluate retrieval quality, answer quality, citation validity, and abstention.
 
-It combines document processing, semantic retrieval, and LLM-powered question answering to provide context-aware responses grounded in research papers, with citations linking back to their original sources.
+Multi-paper reasoning, hybrid retrieval, reranking, streaming answers, and user accounts are not implemented yet.
 
-## Core Features
+## Architecture
 
-- **Paper Discovery:** Discover academic papers through sources such as arXiv.
-- **Semantic Search:** Find relevant research using meaning-based retrieval.
-- **Paper Analysis:** Extract key findings, concepts, and insights.
-- **RAG-powered Q&A:** Ask questions across individual papers or document collections.
-- **Citation-backed Answers:** Generate responses with references to their original sources.
-- **Multi-document Reasoning:** Explore connections and insights across multiple research papers.
+Trail uses a modular RAG pipeline with two main flows: document ingestion and question answering.
 
-## Technical Focus
+```mermaid
+flowchart LR
+    subgraph Ingestion["Document Ingestion"]
+        direction TB
+        ArxivDiscovery["arXiv Discovery"]
+        PDFDownload["PDF Download"]
+        TextExtraction["Text Extraction<br/>pdfplumber / pypdf"]
+        Preprocessing["Preprocessing<br/>normalization, sections"]
+        SectionChunking["Section-aware<br/>Chunking"]
+        EmbedModel["Embeddings<br/>all-MiniLM-L6-v2"]
 
-- Retrieval-Augmented Generation (RAG)
-- Natural Language Processing (NLP)
-- Large Language Models (LLMs)
-- Vector Embeddings
-- Semantic and Hybrid Search
-- Information Retrieval
-- Reranking and Retrieval Evaluation
+        ArxivDiscovery --> PDFDownload
+        PDFDownload --> TextExtraction
+        TextExtraction --> Preprocessing
+        Preprocessing --> SectionChunking
+        SectionChunking --> EmbedModel
+    end
 
-## RAG Pipeline
+    subgraph Storage["Persistent Storage"]
+        direction TB
+        PGVector["PostgreSQL + pgvector"]
+        PaperTable["Papers"]
+        ChunksTable["Chunks & Embeddings"]
+        QueryTable["Queries & Answers"]
+        CitationTable["Citations"]
 
-1. Research paper retrieval and document ingestion.
-2. Text extraction and preprocessing.
-3. Semantic chunking and metadata extraction.
-4. Embedding generation and vector storage.
-5. Contextual retrieval and reranking.
-6. LLM-based answer generation.
-7. Citation generation and source attribution.
+        PGVector --> PaperTable
+        PGVector --> ChunksTable
+        PGVector --> QueryTable
+        PGVector --> CitationTable
+    end
 
-## Tech Stack
+    subgraph QA["Question Answering"]
+        direction TB
+        QueryInput["Question + Paper ID"]
+        QueryEmbed["Query Embedding<br/>MiniLM-L6-v2"]
+        SemanticRetrieve["Paper-filtered Retrieval<br/>cosine similarity, Top-K"]
+        ContextBuild["Context Building<br/>dedup, token budget"]
+        LLMGenerate["LLM Generation<br/>Google Gemini"]
+        StructuredAnswer["Structured Answer<br/>claims + quotes"]
+        CitationValidate["Citation Validation<br/>schema, chunk IDs"]
+        FinalAnswer{"Result"}
 
-The technology stack will be finalized during architecture design, with a focus on modularity, scalability, and reliable retrieval.
+        QueryInput --> QueryEmbed
+        QueryEmbed --> SemanticRetrieve
+        SemanticRetrieve --> ContextBuild
+        ContextBuild --> LLMGenerate
+        LLMGenerate --> StructuredAnswer
+        StructuredAnswer --> CitationValidate
+        CitationValidate --> FinalAnswer
+    end
 
-## Project Structure
+    subgraph External["External Services"]
+        direction TB
+        ArxivAPI["arXiv API"]
+        HuggingFace["Hugging Face<br/>Model Weights"]
+        GeminiAPI["Google Gemini API"]
 
-```text
-Trail/
-├── backend/
-├── frontend/
-├── rag/
-│   ├── ingestion/
-│   ├── chunking/
-│   ├── embeddings/
-│   ├── retrieval/
-│   ├── generation/
-│   └── evaluation/
-├── docs/
-├── scripts/
-└── README.md
+        ArxivAPI ~~~ HuggingFace
+        HuggingFace ~~~ GeminiAPI
+    end
+
+    %% Connect containers rather than internal nodes so TB directions hold.
+    Ingestion -->|Writes chunks and embeddings| Storage
+    Storage -->|Returns paper-filtered chunks| QA
+    QA -->|Persists answers and citations| Storage
+    Ingestion -.->|Fetches arXiv data; loads MiniLM weights| External
+    QA -.->|Loads MiniLM weights; calls Gemini with context| External
+
+    classDef ingestionBox fill:#1a2e1a,stroke:#4ade80,stroke-width:2px,color:#e0e0e0
+    classDef storageBox fill:#0f1f2e,stroke:#38bdf8,stroke-width:2px,color:#e0e0e0
+    classDef qaBox fill:#1e1b2e,stroke:#a78bfa,stroke-width:2px,color:#e0e0e0
+    classDef externalBox fill:#2e1f0f,stroke:#fdba74,stroke-width:2px,color:#e0e0e0
+    classDef resultNode fill:#1a2e1a,stroke:#4ade80,stroke-width:2px,color:#a3e635
+    classDef dataStore fill:#042f2e,stroke:#2dd4bf,stroke-width:2px,color:#e0e0e0
+
+    class ArxivDiscovery,PDFDownload,TextExtraction,Preprocessing,SectionChunking,EmbedModel ingestionBox
+    class PaperTable,ChunksTable,QueryTable,CitationTable storageBox
+    class QueryInput,QueryEmbed,SemanticRetrieve,ContextBuild,LLMGenerate,StructuredAnswer,CitationValidate qaBox
+    class ArxivAPI,HuggingFace,GeminiAPI externalBox
+    class FinalAnswer resultNode
+    class PGVector dataStore
 ```
 
-## Vision
+**Ingestion:** The selected arXiv PDF is downloaded, extracted, normalized, and split into section-aware chunks. References are stored as metadata rather than retrieval chunks. The chunks are embedded locally using `all-MiniLM-L6-v2` and stored with their metadata and vectors.
 
-Build a research intelligence system that goes beyond conventional paper search and basic LLM chatbots, enabling reliable knowledge discovery, multi-document reasoning, and verifiable, citation-grounded answers.
+**Retrieval and generation:** The question is embedded using the same model. pgvector retrieves the most similar chunks from the selected paper. The context builder deduplicates and formats the passages within a token budget. The configured LLM generates a structured answer containing claims and supporting quotes.
 
----
+**Citation validation:** Trail checks the answer schema, ensures cited chunk IDs belong to the retrieved results, and verifies quotes against the original chunk text. Unsupported claims are discarded. Answers without sufficient verified evidence are marked accordingly.
 
-**Trail | Exploring research, one connection at a time.**
+The ingestion pipeline runs synchronously within the API process. The RAG services are composed through `RAG_SERVICES_FACTORY`.
+
+## Tech stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4 |
+| Backend | Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic |
+| Ingestion | pdfplumber, pypdf, section-aware chunking |
+| Embeddings | Sentence Transformers, all-MiniLM-L6-v2 |
+| Retrieval | PostgreSQL, pgvector |
+| Generation | Gemini API via httpx |
+| Evaluation | Retrieval and RAG evaluation harness |
+
+## Local setup
+
+**Requirements:** Python 3.12, Node.js 22.12+, PostgreSQL 16 with pgvector (or Docker), and a Gemini API key.
+
+### 1. Start PostgreSQL
+
+```bash
+docker run -d --name trail-postgres \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=trail \
+  -p 5432:5432 \
+  pgvector/pgvector:pg16
+```
+
+### 2. Set up the backend
+
+From the repository root:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+cp .env.example .env
+```
+
+Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`.
+
+### 3. Run migrations and start the API
+
+```bash
+alembic -c backend/alembic.ini upgrade head
+PYTHONPATH=backend:. uvicorn app.main:app --reload --port 8000
+```
+
+API documentation: http://localhost:8000/docs
+
+### 4. Start the frontend
+
+In another terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+```
+
+The frontend defaults to `http://localhost:8000` for the API. Set `VITE_API_BASE_URL` to override it.
+
+## Tests
+
+```bash
+# Frontend
+cd frontend
+npm test
+npm run lint
+npm run build
+
+# Backend and RAG (repository root)
+python -m pytest backend
+python -m pytest rag --ignore=rag/tests/test_real_paper_integration.py
+python -m ruff check backend rag
+python -m ruff format --check backend rag
+```
+
+PostgreSQL integration tests require a disposable database configured through `TRAIL_TEST_DATABASE_URL`. Tests requiring PostgreSQL are skipped when it is unavailable.
+
+## Project scope
+
+Trail currently focuses on single-paper research assistance. Future directions include multi-paper reasoning, hybrid retrieval, reranking, richer document extraction, and advanced citation verification.

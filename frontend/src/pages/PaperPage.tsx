@@ -44,7 +44,7 @@ function BackLink() {
   return (
     <Link
       to="/library"
-      className="text-xs text-zinc-600 underline-offset-4 transition-colors hover:text-zinc-400 hover:underline"
+      className="text-[13px] text-zinc-600 underline-offset-4 transition-colors hover:text-zinc-400 hover:underline"
     >
       ← Library
     </Link>
@@ -114,8 +114,8 @@ export function PaperPage() {
             <h1 className="text-2xl font-medium leading-snug tracking-tight text-zinc-100">
               {paper.title}
             </h1>
-            {authors && <p className="mt-2 text-sm leading-6 text-zinc-500">{authors}</p>}
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            {authors && <p className="mt-2 text-[15px] leading-6 text-zinc-500">{authors}</p>}
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
               <StatusBadge status={paper.status} />
               {paper.external_id && (
                 <span className="font-mono text-zinc-600">arXiv:{paper.external_id}</span>
@@ -128,7 +128,7 @@ export function PaperPage() {
               href={url}
               target="_blank"
               rel="noreferrer"
-              className="shrink-0 text-xs text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
+              className="shrink-0 text-[13px] text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
             >
               arXiv ↗
             </a>
@@ -138,14 +138,14 @@ export function PaperPage() {
 
       {paper.status === 'processing' && (
         <div
-          className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500/50 bg-amber-950/15 px-4 py-2.5 text-sm text-amber-200/80"
+          className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500/50 bg-amber-950/15 px-4 py-2.5 text-[15px] text-amber-200/80"
           role="status"
         >
           <Spinner className="h-3.5 w-3.5 text-amber-300/80" />
           This paper is still processing.
           <button
             type="button"
-            className="ml-auto text-xs text-amber-300/80 underline-offset-4 hover:text-amber-200 hover:underline"
+            className="ml-auto text-[13px] text-amber-300/80 underline-offset-4 hover:text-amber-200 hover:underline"
             onClick={() => void paperQuery.refetch()}
           >
             Refresh status
@@ -156,8 +156,8 @@ export function PaperPage() {
       {paper.status === 'failed' && (
         <div className="space-y-3 border-l-2 border-red-500/50 bg-red-950/15 px-4 py-3">
           <div>
-            <p className="text-sm font-medium text-red-300/90">Processing failed</p>
-            <p className="mt-1 text-xs text-red-400/70">
+            <p className="text-[15px] font-medium text-red-300/90">Processing failed</p>
+            <p className="mt-1 text-[13px] text-red-400/70">
               {paper.error ?? 'The PDF could not be processed.'}
             </p>
           </div>
@@ -172,7 +172,7 @@ export function PaperPage() {
             {retrying ? 'Reprocessing…' : 'Retry processing'}
           </button>
           {!paper.external_id && (
-            <p className="text-xs text-red-400/70">This paper has no external id to retry with.</p>
+            <p className="text-[13px] text-red-400/70">This paper has no external id to retry with.</p>
           )}
         </div>
       )}
@@ -196,7 +196,7 @@ export function PaperPage() {
               >
                 {label}
                 {id === 'references' && paper.references != null && paper.references.length > 0 && (
-                  <span className="ml-1.5 text-xs text-zinc-600">{paper.references.length}</span>
+                  <span className="ml-1.5 text-[13px] text-zinc-600">{paper.references.length}</span>
                 )}
               </button>
             )
@@ -217,7 +217,7 @@ export function PaperPage() {
           {ready ? (
             <SearchPanel paperId={paper.paper_id} />
           ) : (
-            <p className="text-sm text-zinc-500">
+            <p className="text-[15px] text-zinc-500">
               Search becomes available once this paper finishes processing.
             </p>
           )}
@@ -226,7 +226,7 @@ export function PaperPage() {
           {ready ? (
             <AskPanel paperId={paper.paper_id} paperUrl={url} />
           ) : (
-            <p className="text-sm text-zinc-500">
+            <p className="text-[15px] text-zinc-500">
               Questions become available once this paper finishes processing.
             </p>
           )}

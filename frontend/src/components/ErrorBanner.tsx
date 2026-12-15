@@ -25,10 +25,10 @@ export function ErrorBanner({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-red-300/90">{message}</p>
-          {showDetail && <p className="mt-1 text-xs text-red-400/70">{detail}</p>}
+          <p className="text-[15px] font-medium text-red-300/90">{message}</p>
+          {showDetail && <p className="mt-1 text-[13px] text-red-400/70">{detail}</p>}
           {error instanceof ApiError && (
-            <p className="mt-1 font-mono text-[11px] text-red-400/50">
+            <p className="mt-1 font-mono text-xs text-red-400/50">
               {error.code}
               {error.status > 0 ? ` · HTTP ${error.status}` : ''}
             </p>
