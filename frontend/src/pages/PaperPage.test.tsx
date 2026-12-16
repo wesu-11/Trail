@@ -63,9 +63,16 @@ describe('PaperPage: overview', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows each document extraction warning once', async () => {
+  it('does not show document extraction warnings anywhere on the paper page', async () => {
     const base = fastMock()
     const { paper_id } = await base.addLibraryPaper('1706.03762')
+    const extractionWarnings = [
+      'used_pypdf_parser',
+      'adaptive_parser_selection',
+      'adaptive_parser_comparison',
+      'removed_repeated_headers_footers',
+      'used_pypdf_parser',
+    ]
     const api = {
       ...base,
       getPaper: async (id: string) => {
@@ -73,24 +80,58 @@ describe('PaperPage: overview', () => {
         return {
           ...paper,
           document: paper.document
-            ? {
-                ...paper.document,
-                warnings: [
-                  'Missing text layer on page 2',
-                  'Missing text layer on page 2',
-                  'Low OCR confidence',
-                ],
-              }
+            ? { ...paper.document, warnings: extractionWarnings }
             : null,
         }
       },
     }
     renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
 
-    // aria-labelledby resolves to the rendered heading id.
-    expect(await screen.findByRole('region', { name: 'Extraction warnings' })).toBeInTheDocument()
-    expect(screen.getAllByText('Missing text layer on page 2')).toHaveLength(1)
-    expect(screen.getByText('Low OCR confidence')).toBeInTheDocument()
+    // The paper itself still renders normally...
+    expect(
+      await screen.findByRole('heading', { name: 'Attention Is All You Need' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Abstract' })).toBeInTheDocument()
+
+    // ...but the yellow Extraction Warnings block (and each warning in it)
+    // is gone from the overview/details UI, even though the backend still
+    // returns the stored warnings in the payload.
+    expect(screen.queryByRole('region', { name: 'Extraction warnings' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Extraction warnings')).not.toBeInTheDocument()
+    for (const warning of new Set(extractionWarnings)) {
+      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+    }
+  })
+
+  it('keeps genuine processing failures visible alongside (hidden) extraction warnings', async () => {
+    const base = fastMock()
+    await base.addLibraryPaper('1409.0473') // first run fails → status failed
+    const { paper_id } = (await base.listLibrary()).items[0]
+    const api = {
+      ...base,
+      getPaper: async (id: string) => {
+        const paper = await base.getPaper(id)
+        return {
+          ...paper,
+          status: 'failed' as const,
+          error: 'The PDF could not be processed: invalid PDF.',
+          document: {
+            document_id: paper.document?.document_id ?? 'doc-failed',
+            status: 'failed',
+            warnings: ['used_pypdf_parser', 'adaptive_parser_selection'],
+          },
+        }
+      },
+    }
+    renderWithProviders(<AppRoutes />, { api, route: `/library/${paper_id}` })
+
+    expect(await screen.findByText('Processing failed')).toBeInTheDocument()
+    expect(screen.getByText(/invalid PDF/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry processing' })).toBeInTheDocument()
+
+    expect(screen.queryByText('Extraction warnings')).not.toBeInTheDocument()
+    expect(screen.queryByText('used_pypdf_parser')).not.toBeInTheDocument()
+    expect(screen.queryByText('adaptive_parser_selection')).not.toBeInTheDocument()
   })
 
   it('lists references in the References tab', async () => {

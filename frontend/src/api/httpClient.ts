@@ -9,10 +9,52 @@ import type {
 } from './types'
 
 export interface HttpClientOptions {
-  /** Defaults to VITE_API_BASE_URL or http://localhost:8000 */
+  /**
+   * Explicit API origin. Injectable for tests; the app itself leaves this
+   * unset so the environment decides (relative in production, the local
+   * FastAPI URL in development — see below).
+   */
   baseUrl?: string
+  /** Injectable environment for tests. Defaults to `import.meta.env`. */
+  env?: ApiClientEnv
   /** Injectable for tests. */
   fetchImpl?: typeof fetch
+}
+
+/** The slice of Vite's env this client acts on. */
+export interface ApiClientEnv {
+  readonly PROD?: boolean
+  readonly DEV?: boolean
+  readonly VITE_API_BASE_URL?: string
+}
+
+/**
+ * Browser-facing API base URL.
+ *
+ * - Production builds use relative URLs (`''`): requests go to the same
+ *   Cloudflare Pages origin under `/api/v1/...`, where the Pages Function
+ *   proxies them server-side to Railway (`TRAIL_API_ORIGIN`). The session
+ *   cookie is therefore first-party and persists in every browser, and the
+ *   Railway URL is never a browser-facing build-time dependency — a stale
+ *   `VITE_API_BASE_URL` pointing at Railway is ignored in production.
+ * - Development keeps talking straight to the local FastAPI backend:
+ *   `VITE_API_BASE_URL` when set, otherwise `http://localhost:8000`.
+ *   The Pages Function is not involved locally (`npm run dev`).
+ *
+ * An explicit `baseUrl` always wins (used by tests and embedders).
+ */
+export function resolveApiBaseUrl(explicitBaseUrl?: string, env?: ApiClientEnv): string {
+  if (explicitBaseUrl !== undefined) return explicitBaseUrl.replace(/\/+$/, '')
+  // Direct `import.meta.env.PROD` access (rather than via the injectable
+  // `env` object): Vite statically replaces it in production builds, so
+  // this guard folds to the relative base URL and the development-only
+  // fallback below is eliminated from the production bundle entirely.
+  // The injectable env exists for tests, which run with PROD=false and
+  // exercise the branches below.
+  if (import.meta.env.PROD) return ''
+  const effectiveEnv = env ?? import.meta.env
+  if (effectiveEnv.PROD) return ''
+  return (effectiveEnv.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/+$/, '')
 }
 
 const API_PREFIX = '/api/v1'
@@ -32,7 +74,7 @@ function buildQuery(params: Record<string, string | number | undefined>): string
  * ApiError instances with the server's code/message/details.
  */
 export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
-  const baseUrl = (options.baseUrl ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/$/, '')
+  const baseUrl = resolveApiBaseUrl(options.baseUrl, options.env)
   const fetchImpl: typeof fetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
