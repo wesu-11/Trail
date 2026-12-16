@@ -101,6 +101,30 @@ describe('httpClient', () => {
     expect(fetchImpl.mock.calls[1][0]).toBe('http://api.test/api/v1/answers/answer%2F1')
   })
 
+  it('sends credentials with every request so the session cookie flows', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ items: [] }))
+    const api = makeClient(fetchImpl)
+
+    await api.listLibrary()
+    await api.health()
+
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(init.credentials).toBe('include')
+    }
+  })
+
+  it('DELETEs a library paper with an encoded id and credentials', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    const api = makeClient(fetchImpl)
+
+    await expect(api.deleteLibraryPaper('id with space')).resolves.toBeNull()
+
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('http://api.test/api/v1/library/papers/id%20with%20space')
+    expect(init.method).toBe('DELETE')
+    expect(init.credentials).toBe('include')
+  })
+
   it('POSTs search and ask with the documented bodies', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ query: 'q', results: [] }))
     const api = makeClient(fetchImpl)

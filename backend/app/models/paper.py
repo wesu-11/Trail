@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -23,12 +24,22 @@ from app.db import Base, JSONBType
 if TYPE_CHECKING:
     from app.models.document import Document
     from app.models.query import Query
+    from app.models.session import ResearchSession
 
 
 class Paper(Base):
     __tablename__ = "papers"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Owning anonymous browser session. Nullable only so pre-session legacy
+    # rows survive the migration; the API never matches NULL-session papers,
+    # so legacy records stay invisible to every new session.
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("research_sessions.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="arxiv")
     external_id: Mapped[str] = mapped_column(String(255), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -60,6 +71,7 @@ class Paper(Base):
         onupdate=func.now(),
     )
 
+    session: Mapped[ResearchSession | None] = relationship(back_populates="papers")
     document: Mapped[Document | None] = relationship(
         back_populates="paper",
         cascade="all, delete-orphan",
@@ -71,7 +83,14 @@ class Paper(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("source", "external_id", name="uq_papers_source_external_id"),
+        # One copy of a paper per session: different sessions may each own
+        # their own row for the same arXiv paper.
+        UniqueConstraint(
+            "session_id",
+            "source",
+            "external_id",
+            name="uq_papers_session_source_external_id",
+        ),
         CheckConstraint(
             "status IN ('processing', 'ready', 'failed')",
             name="status",

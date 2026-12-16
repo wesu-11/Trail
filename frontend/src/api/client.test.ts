@@ -14,6 +14,7 @@ describe('getApi', () => {
       'addLibraryPaper',
       'listLibrary',
       'getPaper',
+      'deleteLibraryPaper',
       'searchPaper',
       'ask',
       'getAnswer',

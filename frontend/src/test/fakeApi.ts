@@ -519,6 +519,21 @@ export function createFakeApi(options: FakeApiOptions = {}): TrailApi {
       }
     },
 
+    async deleteLibraryPaper(paperId) {
+      await sleep(latency.paper)
+      const record = findByPaperId(paperId)
+      if (record.status === 'processing') {
+        throw new ApiError(409, 'paper_processing', 'Paper is already being processed.', {
+          paper_id: paperId,
+          status: 'processing',
+        })
+      }
+      records.delete(record.fixture.external_id)
+      for (const [answerId, stored] of answers) {
+        if (stored.paper_id === paperId) answers.delete(answerId)
+      }
+    },
+
     async searchPaper(request) {
       await sleep(latency.search)
       const query = request.query.trim()

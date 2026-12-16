@@ -4,5 +4,14 @@ from app.models.citation import Citation
 from app.models.document import Document
 from app.models.paper import Paper
 from app.models.query import Query
+from app.models.session import ResearchSession
 
-__all__ = ["Answer", "Chunk", "Citation", "Document", "Paper", "Query"]
+__all__ = [
+    "Answer",
+    "Chunk",
+    "Citation",
+    "Document",
+    "Paper",
+    "Query",
+    "ResearchSession",
+]

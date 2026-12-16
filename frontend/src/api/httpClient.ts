@@ -40,6 +40,9 @@ export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {
         ...init,
+        // Send/receive the HttpOnly anonymous session cookie on every
+        // request so the backend scopes the library to this browser session.
+        credentials: 'include',
         headers: {
           Accept: 'application/json',
           ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -88,6 +91,11 @@ export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
 
     getPaper: (paperId: string) =>
       request(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`),
+
+    deleteLibraryPaper: (paperId: string) =>
+      request<void>(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`, {
+        method: 'DELETE',
+      }),
 
     searchPaper: (search: SearchRequest) =>
       request(`${API_PREFIX}/search`, { method: 'POST', body: JSON.stringify(search) }),

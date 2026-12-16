@@ -22,6 +22,7 @@ from app.db import Base, JSONBType, UUIDArray
 if TYPE_CHECKING:
     from app.models.citation import Citation
     from app.models.query import Query
+    from app.models.session import ResearchSession
 
 
 class Answer(Base):
@@ -30,6 +31,12 @@ class Answer(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     query_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("queries.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("research_sessions.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     answer_text: Mapped[str] = mapped_column(Text, nullable=False)
     answer_json: Mapped[dict[str, Any]] = mapped_column(JSONBType, nullable=False)
@@ -51,6 +58,7 @@ class Answer(Base):
     )
 
     query: Mapped[Query] = relationship(back_populates="answer")
+    session: Mapped[ResearchSession | None] = relationship()
     citations: Mapped[list[Citation]] = relationship(
         back_populates="answer",
         cascade="all, delete-orphan",

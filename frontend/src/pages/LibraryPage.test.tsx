@@ -64,4 +64,62 @@ describe('LibraryPage', () => {
     await user.click(await screen.findByRole('link', { name: /Deep Residual Learning/ }))
     expect(await screen.findByRole('heading', { name: /Deep Residual Learning for Image Recognition/ })).toBeInTheDocument()
   })
+
+  it('asks for confirmation before deleting a paper and updates the list', async () => {
+    const api = fastMock()
+    const { paper_id } = await api.addLibraryPaper('1706.03762')
+    const user = userEvent.setup()
+
+    renderWithProviders(<AppRoutes />, { api, route: '/library' })
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Attention Is All You Need' }),
+    )
+    // Confirmation first: nothing is deleted yet.
+    expect(screen.getByRole('alertdialog', { name: /Delete Attention Is All You Need/ })).toBeInTheDocument()
+    expect((await api.listLibrary()).items.map((item) => item.paper_id)).toContain(paper_id)
+
+    await user.click(screen.getByRole('button', { name: 'Delete paper' }))
+
+    expect(await screen.findByText('Your library is empty')).toBeInTheDocument()
+    expect((await api.listLibrary()).items).toEqual([])
+  })
+
+  it('cancels deletion when the user backs out of the confirmation', async () => {
+    const api = fastMock()
+    const { paper_id } = await api.addLibraryPaper('1706.03762')
+    const user = userEvent.setup()
+
+    renderWithProviders(<AppRoutes />, { api, route: '/library' })
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Attention Is All You Need' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect((await api.listLibrary()).items.map((item) => item.paper_id)).toContain(paper_id)
+  })
+
+  it('shows an error and keeps the paper when deletion fails', async () => {
+    const base = fastMock()
+    const { paper_id } = await base.addLibraryPaper('1706.03762')
+    const api = {
+      ...base,
+      deleteLibraryPaper: () =>
+        Promise.reject(new ApiError(409, 'paper_processing', 'Paper is still processing.')),
+    }
+    const user = userEvent.setup()
+
+    renderWithProviders(<AppRoutes />, { api, route: '/library' })
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Attention Is All You Need' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Delete paper' }))
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent(/still being processed|still processing/i)
+    expect((await base.listLibrary()).items.map((item) => item.paper_id)).toContain(paper_id)
+  })
 })

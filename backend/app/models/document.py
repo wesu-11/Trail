@@ -23,6 +23,7 @@ from app.db import Base, JSONBType
 if TYPE_CHECKING:
     from app.models.chunk import Chunk
     from app.models.paper import Paper
+    from app.models.session import ResearchSession
 
 
 class Document(Base):
@@ -31,6 +32,12 @@ class Document(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     paper_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("research_sessions.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     storage_path: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -53,6 +60,7 @@ class Document(Base):
     )
 
     paper: Mapped[Paper] = relationship(back_populates="document")
+    session: Mapped[ResearchSession | None] = relationship()
     chunks: Mapped[list[Chunk]] = relationship(
         back_populates="document",
         cascade="all, delete-orphan",

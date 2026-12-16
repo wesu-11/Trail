@@ -24,7 +24,7 @@ Other scripts:
 
 ## API client
 
-All requests go through the `TrailApi` interface (`src/api/client.ts`). The application implementation is `createHttpClient()` (`src/api/httpClient.ts`), which calls the backend's `/api/v1/...` endpoints. Backend error envelopes surface as `ApiError`; the UI shows retryable error banners and never falls back to fixture data.
+All requests go through the `TrailApi` interface (`src/api/client.ts`). The application implementation is `createHttpClient()` (`src/api/httpClient.ts`), which calls the backend's `/api/v1/...` endpoints with `credentials: 'include'` so the backend's HttpOnly anonymous-session cookie scopes the library to this browser session. On open, the app makes one lightweight library call to establish that session; there is no login. Each library/paper row has a **Delete** button with inline confirmation, backed by `DELETE /api/v1/library/papers/{paper_id}`. Backend error envelopes surface as `ApiError`; the UI shows retryable error banners and never falls back to fixture data.
 
 - `src/api/types.ts` — contract types, aligned field-for-field with the backend OpenAPI schema
 - `src/api/contracts/` + `src/api/contract.test.ts` — backend schema snapshot and the contract tests that guard it

@@ -14,6 +14,7 @@ from app.db import create_engine_and_session_factory
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 SUPPORTED_ENV_VARS = {
     "DATABASE_URL",
+    "ENVIRONMENT",
     "GEMINI_API_KEY",
     "LLM_PROVIDER",
     "LLM_MODEL",
