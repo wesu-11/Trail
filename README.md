@@ -124,6 +124,65 @@ Every paper row carries a `session_id` foreign key (unique per `(session_id, sou
 
 **Existing production data:** migration `0004_session_ownership` adds nullable `session_id` columns. Pre-existing rows keep `NULL` and are never matched by the API, so legacy papers stay invisible to every new session rather than being exposed to all of them. To purge them after confirming they are unwanted: `DELETE FROM papers WHERE session_id IS NULL;` (cascades to dependents).
 
+## Production deployment: Cloudflare Pages API proxy
+
+In production the browser never calls the Railway backend directly. It calls the Pages origin itself, and a Pages Function forwards the request server-side:
+
+```text
+Browser ── same-origin /api/v1/... ──▶ Cloudflare Pages (https://trail-8hu.pages.dev)
+                                          │  functions/api/[[path]].ts (only for /api/*, see below)
+                                          └── server-side fetch ──▶ Railway
+                                              https://trail-production-a18e2cdd.up.railway.app
+```
+
+This makes the backend's `trail_session` cookie a **first-party cookie for the Pages domain**, which fixes production session persistence: previously the frontend called Railway cross-site, so the cookie arrived as a third-party `SameSite=None` cookie that Firefox (and other browsers with third-party-cookie protections) refused to send back, and every request silently started a new empty library. The session middleware, database schema, migration `0004`, paper deletion and the 24-hour cleanup are unchanged — only the transport path changed.
+
+How the pieces fit together:
+
+- **Frontend API client** (`frontend/src/api/httpClient.ts`): production builds use relative URLs (`/api/v1/...` on the Pages origin, `credentials: 'include'` unchanged). Development continues to call the local FastAPI backend directly (`VITE_API_BASE_URL`, default `http://localhost:8000`) — see "Local setup" below. The Railway URL is never a browser-facing build-time dependency; production code ignores any `VITE_API_BASE_URL`.
+- **Pages Function proxy** (`frontend/functions/api/[[path]].ts`): forwards the method, path, query string, body and headers (including `Cookie`) to the single fixed backend origin from the server-side `TRAIL_API_ORIGIN` variable. It never accepts an arbitrary upstream URL from the path, query, headers or route params. Responses pass through with their status and body, and each backend `Set-Cookie` is forwarded verbatim as its own header, preserving `HttpOnly`, `Secure`, `SameSite` and `Path`. Every proxied response carries `Cache-Control: no-store` (and `Vary: Cookie`), so session-scoped responses are never cached. A missing/invalid `TRAIL_API_ORIGIN` returns `500 proxy_not_configured`; an unreachable backend returns `502 bad_gateway` as JSON.
+- **Routing** (`frontend/public/_routes.json`): only `/api/*` invokes the Function (`{ "version": 1, "include": ["/api/*"], "exclude": [] }`). Static assets and normal React routes are served directly by Pages. Vite copies `public/_routes.json` to `dist/_routes.json` on every build.
+
+### Cloudflare Pages configuration (required)
+
+In the Cloudflare dashboard for the Pages project serving `https://trail-8hu.pages.dev`:
+
+| Setting | Value |
+|---|---|
+| Root directory | `frontend` |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Production branch | the branch the production deployment already tracks (merge to it, or create a deployment manually) |
+
+**Required runtime environment variable** — Pages project → Settings → Environment variables → **Production** (available at runtime to Functions; not a build-only variable):
+
+```text
+TRAIL_API_ORIGIN=https://trail-production-a18e2cdd.up.railway.app
+```
+
+Notes:
+
+- This is a **server-side runtime** variable only. Never rename it with a `VITE_` prefix and never expose it in the frontend bundle; the browser only sees same-origin `/api/...` URLs.
+- If a production build variable `VITE_API_BASE_URL` pointing at the Railway URL exists from the old cross-site setup, remove it. Production code ignores it, but leaving it invites confusion.
+- Use the exact origin above: no trailing path, query or slash. Only its scheme + host are honoured.
+- After adding/changing the variable, create a new production deployment so the Function picks it up.
+- Railway and Supabase settings are unchanged: the proxy forwards the backend's cookie exactly as issued, and same-origin browser calls need no CORS preflight (the existing credentialed `CORS_ORIGINS` on Railway stays as-is — never `*`).
+
+Verify after deploying:
+
+```bash
+curl -i https://trail-8hu.pages.dev/api/v1/health
+# → 200 from the backend, via the Pages Function; Cache-Control: no-store
+
+curl -si -c /tmp/trail-cookies.txt https://trail-8hu.pages.dev/api/v1/library/papers | grep -i set-cookie
+# → Set-Cookie: trail_session=...; Path=/; HttpOnly; Secure; SameSite=... (no Domain attribute)
+
+curl -si -b /tmp/trail-cookies.txt https://trail-8hu.pages.dev/api/v1/library/papers | grep -i set-cookie
+# → no new cookie: the same session is recognised (first-party cookie on the Pages domain)
+```
+
+In browser DevTools, production API requests should target `trail-8hu.pages.dev/api/v1/...`, never `*.up.railway.app`.
+
 ## Tech stack
 
 | Layer | Technologies |
@@ -162,7 +221,7 @@ pip install -r backend/requirements.txt
 cp .env.example .env
 ```
 
-Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`. For production cross-origin deployments (Cloudflare Pages frontend → Railway backend) also set `ENVIRONMENT=production`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=none`, and list the exact Pages origin in `CORS_ORIGINS` (credentialed CORS never allows `*`). See `.env.example`. Note `SameSite=None` cookies are third-party cookies: some browsers (Safari/Firefox tracking protections, private modes, partitioned storage) may block or evict them, in which case sessions will not persist across requests. Serving the frontend and API from the same site (e.g. a Pages proxy/route to the backend) avoids third-party-cookie restrictions entirely.
+Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`. For production also set `ENVIRONMENT=production`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=none`, and list the exact Pages origin in `CORS_ORIGINS` (credentialed CORS never allows `*`). See `.env.example`. Production is not actually cross-origin any more: the browser calls the Pages origin and the Pages Function proxy (`TRAIL_API_ORIGIN`, see "Production deployment" above) forwards server-side to Railway, so the session cookie is first-party and third-party-cookie blocking does not apply. The Railway cookie/CORS settings above are kept unchanged and forwarded as-is by the proxy.
 
 ### 3. Run migrations and start the API
 
@@ -186,7 +245,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The frontend defaults to `http://localhost:8000` for the API. Set `VITE_API_BASE_URL` to override it.
+Local development talks **directly** to the local FastAPI backend — the Pages Function proxy is not involved under Vite: the frontend defaults to `http://localhost:8000` for the API, and `VITE_API_BASE_URL` overrides it. Production builds ignore `VITE_API_BASE_URL` and use relative `/api/v1/...` URLs on the Pages origin instead (see "Production deployment: Cloudflare Pages API proxy" above).
 
 ## Tests
 

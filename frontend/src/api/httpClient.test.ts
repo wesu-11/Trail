@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from './errors'
-import { createHttpClient } from './httpClient'
+import { createHttpClient, resolveApiBaseUrl } from './httpClient'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -122,6 +122,69 @@ describe('httpClient', () => {
     const [url, init] = fetchImpl.mock.calls[0]
     expect(url).toBe('http://api.test/api/v1/library/papers/id%20with%20space')
     expect(init.method).toBe('DELETE')
+    expect(init.credentials).toBe('include')
+  })
+
+  it('resolves relative URLs in production, whatever a stale build-time URL says', () => {
+    expect(resolveApiBaseUrl(undefined, { PROD: true })).toBe('')
+    expect(
+      resolveApiBaseUrl(undefined, {
+        PROD: true,
+        VITE_API_BASE_URL: 'https://trail-production-a18e2cdd.up.railway.app',
+      }),
+    ).toBe('')
+  })
+
+  it('resolves the local FastAPI URL in development, honouring VITE_API_BASE_URL', () => {
+    expect(resolveApiBaseUrl(undefined, { PROD: false })).toBe('http://localhost:8000')
+    expect(resolveApiBaseUrl(undefined, { PROD: false, VITE_API_BASE_URL: 'http://localhost:8000' })).toBe(
+      'http://localhost:8000',
+    )
+    expect(
+      resolveApiBaseUrl(undefined, { PROD: false, VITE_API_BASE_URL: 'http://localhost:9000/' }),
+    ).toBe('http://localhost:9000')
+  })
+
+  it('lets an explicit baseUrl win in both production and development', () => {
+    expect(resolveApiBaseUrl('http://api.test/', { PROD: true })).toBe('http://api.test')
+    expect(resolveApiBaseUrl('http://api.test/', { PROD: false })).toBe('http://api.test')
+    expect(resolveApiBaseUrl('', { PROD: true })).toBe('')
+  })
+
+  it('uses relative /api URLs with credentials in production (Pages proxy)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ items: [] }))
+    const api = createHttpClient({
+      env: {
+        PROD: true,
+        VITE_API_BASE_URL: 'https://trail-production-a18e2cdd.up.railway.app',
+      },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    await api.listLibrary()
+    await api.addLibraryPaper('1706.03762').catch(() => undefined)
+
+    const [getUrl, getInit] = fetchImpl.mock.calls[0]
+    expect(getUrl).toBe('/api/v1/library/papers')
+    expect(getInit.credentials).toBe('include')
+
+    const [postUrl, postInit] = fetchImpl.mock.calls[1]
+    expect(postUrl).toBe('/api/v1/library/papers')
+    expect(postInit.method).toBe('POST')
+    expect(postInit.credentials).toBe('include')
+  })
+
+  it('keeps using localhost:8000 in local development', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ status: 'ok' }))
+    const api = createHttpClient({
+      env: { PROD: false },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+
+    await api.health()
+
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('http://localhost:8000/api/v1/health')
     expect(init.credentials).toBe('include')
   })
 

@@ -89,17 +89,6 @@ export function OverviewPanel({ paper }: { paper: PaperDetail }) {
           </div>
         )}
       </section>
-
-      {document?.warnings && document.warnings.length > 0 && (
-        <section aria-labelledby="warnings-heading" className="border-t border-zinc-900 pt-8">
-          <GroupHeading id="warnings-heading">Extraction warnings</GroupHeading>
-          <ul className="mt-3 max-w-3xl space-y-1.5 text-[15px] leading-6 text-amber-200/70">
-            {[...new Set(document.warnings)].map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   )
 }
