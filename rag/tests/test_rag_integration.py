@@ -20,7 +20,8 @@ from app.config import Settings
 from app.db import Base, create_engine_and_session_factory
 from app.interfaces import AppServices, GenerationError, RagServices
 from app.main import create_app
-from app.models import Chunk, Document, Paper
+from app.models import Chunk, Document, Paper, ResearchSession
+from app.services.session_service import hash_session_token
 from fastapi.testclient import TestClient
 
 from rag.context import TrailContextBuilder
@@ -83,10 +84,34 @@ def app_env(tmp_path):
     engine.dispose()
 
 
-def _seed_paper(factory, settings, texts=CHUNK_TEXTS):
+def _client_session_id(factory, client):
+    """Establish the client's anonymous session and return its row id."""
+
+    response = client.get("/api/v1/library/papers")
+    assert response.status_code == 200, response.text
+    token = client.cookies.get("trail_session")
+    assert token, "session cookie was not set"
     session = factory()
+    try:
+        from sqlalchemy import select
+
+        research_session = session.scalar(
+            select(ResearchSession).where(
+                ResearchSession.token_hash == hash_session_token(token)
+            )
+        )
+        assert research_session is not None
+        return research_session.id
+    finally:
+        session.close()
+
+
+def _seed_paper(factory, settings, texts=CHUNK_TEXTS, client=None):
+    session = factory()
+    session_id = _client_session_id(factory, client) if client is not None else None
     paper = Paper(
         id=uuid.uuid4(),
+        session_id=session_id,
         source="arxiv",
         external_id="2401.00001",
         title="Example Paper",
@@ -98,6 +123,7 @@ def _seed_paper(factory, settings, texts=CHUNK_TEXTS):
     document = Document(
         id=uuid.uuid4(),
         paper_id=paper.id,
+        session_id=session_id,
         storage_path="/tmp/paper.pdf",
         content_hash="a" * 64,
         parser_name="test",
@@ -119,6 +145,7 @@ def _seed_paper(factory, settings, texts=CHUNK_TEXTS):
             id=uuid.uuid4(),
             document_id=document.id,
             paper_id=paper.id,
+            session_id=session_id,
             chunk_index=index,
             text=text,
             embedding=hashed_vector(text),
@@ -148,7 +175,9 @@ def _ask(client, paper_id, question="What dropout rate was used?"):
 
 
 def test_search_route_uses_real_retriever(app_env):
-    paper_id, chunk_data = _seed_paper(app_env["factory"], app_env["settings"])
+    paper_id, chunk_data = _seed_paper(
+        app_env["factory"], app_env["settings"], client=app_env["client"]
+    )
     response = app_env["client"].post(
         "/api/v1/search",
         json={
@@ -166,7 +195,9 @@ def test_search_route_uses_real_retriever(app_env):
 
 
 def test_ask_route_returns_verified_answer_with_real_pipeline(app_env):
-    paper_id, chunk_data = _seed_paper(app_env["factory"], app_env["settings"])
+    paper_id, chunk_data = _seed_paper(
+        app_env["factory"], app_env["settings"], client=app_env["client"]
+    )
     chunk_id, text, section = chunk_data[0]
     app_env["generator"].output = {
         "answer": "The dropout rate is 0.5.",
@@ -200,7 +231,9 @@ def test_ask_route_returns_verified_answer_with_real_pipeline(app_env):
 
 
 def test_ask_route_partial_drops_unsupported_prose(app_env):
-    paper_id, chunk_data = _seed_paper(app_env["factory"], app_env["settings"])
+    paper_id, chunk_data = _seed_paper(
+        app_env["factory"], app_env["settings"], client=app_env["client"]
+    )
     chunk_id = chunk_data[0][0]
     app_env["generator"].output = {
         "answer": "Dropout is 0.5 and there are 99 layers.",
@@ -228,7 +261,9 @@ def test_ask_route_partial_drops_unsupported_prose(app_env):
 
 
 def test_ask_route_all_unsupported_is_insufficient(app_env):
-    paper_id, chunk_data = _seed_paper(app_env["factory"], app_env["settings"])
+    paper_id, chunk_data = _seed_paper(
+        app_env["factory"], app_env["settings"], client=app_env["client"]
+    )
     chunk_id = chunk_data[0][0]
     app_env["generator"].output = {
         "answer": "The model has 99 layers.",
@@ -251,7 +286,9 @@ def test_ask_route_all_unsupported_is_insufficient(app_env):
 
 
 def test_ask_route_provider_failure_is_502_not_abstention(app_env):
-    paper_id, _ = _seed_paper(app_env["factory"], app_env["settings"])
+    paper_id, _ = _seed_paper(
+        app_env["factory"], app_env["settings"], client=app_env["client"]
+    )
     app_env["generator"].error = GenerationError("provider down", code="provider_error")
 
     response = _ask(app_env["client"], paper_id)
@@ -286,7 +323,10 @@ ATTENTION_CONCATENATED = (
 
 def test_ask_route_verifies_spaced_quote_from_concatenated_extraction(app_env):
     paper_id, chunk_data = _seed_paper(
-        app_env["factory"], app_env["settings"], texts=[ATTENTION_CONCATENATED]
+        app_env["factory"],
+        app_env["settings"],
+        texts=[ATTENTION_CONCATENATED],
+        client=app_env["client"],
     )
     chunk_id, source_text, section = chunk_data[0]
     app_env["generator"].output = {

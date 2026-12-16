@@ -117,6 +117,22 @@ describe('PaperPage: overview', () => {
   })
 })
 
+describe('PaperPage: delete', () => {
+  it('deletes the paper from the detail page after confirmation and returns to the library', async () => {
+    const { client } = await openReadyPaper()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Attention Is All You Need' }),
+    )
+    expect(screen.getByRole('alertdialog', { name: /Delete Attention Is All You Need/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete paper' }))
+
+    expect(await screen.findByText('Your library is empty')).toBeInTheDocument()
+    expect((await client.listLibrary()).items).toEqual([])
+  })
+})
+
 describe('PaperPage: in-paper search', () => {
   it('finds passages with score, section and page metadata', async () => {
     await openReadyPaper()

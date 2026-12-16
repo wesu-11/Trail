@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { addLibraryPaperWithRetry } from '../api/addPaper'
 import { useApi } from '../api/context'
 import type { PaperDetail } from '../api/types'
 import { normalizeAuthors } from '../lib/authors'
 import { safeExternalUrl } from '../lib/url'
+import { DeletePaperButton } from '../components/DeletePaperButton'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { Spinner } from '../components/Spinner'
 import { StatusBadge } from '../components/StatusBadge'
@@ -53,6 +54,7 @@ function BackLink() {
 
 export function PaperPage() {
   const { paperId } = useParams<{ paperId: string }>()
+  const navigate = useNavigate()
   const api = useApi()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<Tab>('overview')
@@ -123,16 +125,23 @@ export function PaperPage() {
               {paper.year && <span className="text-zinc-600">{paper.year}</span>}
             </div>
           </div>
-          {url && (
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              className="shrink-0 text-[13px] text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
-            >
-              arXiv ↗
-            </a>
-          )}
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            {url && (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[13px] text-zinc-500 underline-offset-4 hover:text-zinc-300 hover:underline"
+              >
+                arXiv ↗
+              </a>
+            )}
+            <DeletePaperButton
+              paperId={paper.paper_id}
+              title={paper.title}
+              onDeleted={() => void navigate('/library', { replace: true })}
+            />
+          </div>
         </div>
       </div>
 

@@ -6,12 +6,14 @@ from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.errors import (
     AnswerNotFoundError,
     AppError,
+    ConflictError,
     UnprocessableError,
     UpstreamError,
     UpstreamTimeoutError,
@@ -45,10 +47,17 @@ def _unique_occurrence(text: str, quote: str) -> int | None:
 
 
 class QAService:
-    def __init__(self, session: Session, services, settings: Settings):
+    def __init__(
+        self,
+        session: Session,
+        services,
+        settings: Settings,
+        research_session_id: uuid.UUID | None = None,
+    ):
         self.session = session
         self.services = services
         self.settings = settings
+        self.research_session_id = research_session_id
 
     def ask(
         self,
@@ -57,17 +66,24 @@ class QAService:
         *,
         limit: int | None = None,
     ) -> AskResponse:
-        paper = assert_paper_searchable(self.session, self.settings, paper_id)
+        paper = assert_paper_searchable(
+            self.session, self.settings, paper_id, self.research_session_id
+        )
         candidate_limit = limit or self.settings.retrieval_candidate_limit
         started = time.perf_counter()
 
         query = Query(
             paper_id=paper.id,
+            session_id=paper.session_id,
             question=question,
             params={"limit": candidate_limit},
         )
         self.session.add(query)
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise self._paper_deleted_conflict(paper) from exc
 
         try:
             candidates = self.services.rag.retriever.retrieve(
@@ -82,7 +98,7 @@ class QAService:
         if not candidates:
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
-            answer = self._persist_answer(query, paper, validation, [], latency)
+            answer = self._persist_answer_guarded(query, paper, validation, [], latency)
             return self._build_response(answer, paper, validation, [], latency)
 
         try:
@@ -97,7 +113,9 @@ class QAService:
         if not context.chunks or not context.prompt.strip():
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
-            answer = self._persist_answer(query, paper, validation, candidates, latency)
+            answer = self._persist_answer_guarded(
+                query, paper, validation, candidates, latency
+            )
             return self._build_response(answer, paper, validation, candidates, latency)
 
         try:
@@ -116,7 +134,7 @@ class QAService:
 
         validation = self._sanitize_validation(validation, candidates, paper)
         latency = self._elapsed(started)
-        answer = self._persist_answer(
+        answer = self._persist_answer_guarded(
             query, paper, validation, candidates, latency, model_output
         )
         return self._build_response(answer, paper, validation, candidates, latency)
@@ -131,6 +149,10 @@ class QAService:
             .where(Answer.id == answer_id)
         )
         if answer is None or answer.query is None or answer.query.paper is None:
+            raise AnswerNotFoundError(details={"answer_id": str(answer_id)})
+        # Answers are private to their owning session: another session gets
+        # the same 404 as a missing answer.
+        if answer.query.paper.session_id != self.research_session_id:
             raise AnswerNotFoundError(details={"answer_id": str(answer_id)})
 
         paper = answer.query.paper
@@ -376,6 +398,38 @@ class QAService:
             insufficient_evidence=True,
         )
 
+    @staticmethod
+    def _paper_deleted_conflict(paper: Paper) -> ConflictError:
+        return ConflictError(
+            "The paper was deleted while the question was being processed.",
+            code="paper_deleted",
+            details={"paper_id": str(paper.id)},
+        )
+
+    def _persist_answer_guarded(
+        self,
+        query: Query,
+        paper: Paper,
+        validation: ValidationResult,
+        candidates: list[RetrievedChunk],
+        latency_ms: int,
+        model_output: dict[str, Any] | None = None,
+    ) -> Answer:
+        """Persist, mapping FK failures from a concurrent deletion to 409.
+
+        If the paper (or a cited chunk) is deleted between retrieval and
+        persistence, Postgres FK checks reject the query/answer/citation
+        inserts; rolling back leaves no orphaned rows behind.
+        """
+
+        try:
+            return self._persist_answer(
+                query, paper, validation, candidates, latency_ms, model_output
+            )
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise self._paper_deleted_conflict(paper) from exc
+
     def _persist_answer(
         self,
         query: Query,
@@ -406,6 +460,7 @@ class QAService:
 
         answer = Answer(
             query_id=query.id,
+            session_id=paper.session_id,
             answer_text=validation.answer_text,
             answer_json=answer_json,
             provider=self.settings.llm_provider,
@@ -437,6 +492,7 @@ class QAService:
             self.session.add(
                 Citation(
                     answer_id=answer.id,
+                    session_id=paper.session_id,
                     claim_index=citation.claim_index,
                     chunk_id=citation.chunk_id,
                     quote=citation.quote,

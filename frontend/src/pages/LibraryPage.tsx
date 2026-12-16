@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useApi } from '../api/context'
+import { DeletePaperButton } from '../components/DeletePaperButton'
 import { EmptyState } from '../components/EmptyState'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { StatusBadge } from '../components/StatusBadge'
@@ -56,12 +57,12 @@ export function LibraryPage() {
       ) : (
         <ul className="divide-y divide-zinc-900">
           {items.map((item) => (
-            <li key={item.paper_id}>
-              <Link
-                to={`/library/${item.paper_id}`}
-                className="group flex flex-wrap items-start justify-between gap-3 py-4 first:pt-0"
-              >
-                <div className="min-w-0">
+            <li key={item.paper_id} className="py-4 first:pt-0">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <Link
+                  to={`/library/${item.paper_id}`}
+                  className="group min-w-0 flex-1"
+                >
                   <p className="text-[15px] font-medium leading-snug text-zinc-200 transition-colors group-hover:text-zinc-50">
                     {item.title}
                   </p>
@@ -78,9 +79,12 @@ export function LibraryPage() {
                     {item.status === 'processing' && <span>Processing in progress…</span>}
                     {item.added_at && <span>Added {formatDate(item.added_at)}</span>}
                   </p>
+                </Link>
+                <div className="flex shrink-0 items-start gap-3">
+                  <StatusBadge status={item.status} />
+                  <DeletePaperButton paperId={item.paper_id} title={item.title} />
                 </div>
-                <StatusBadge status={item.status} />
-              </Link>
+              </div>
             </li>
           ))}
         </ul>

@@ -23,6 +23,7 @@ from app.db import Base
 if TYPE_CHECKING:
     from app.models.answer import Answer
     from app.models.chunk import Chunk
+    from app.models.session import ResearchSession
 
 
 class Citation(Base):
@@ -31,6 +32,12 @@ class Citation(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     answer_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("answers.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("research_sessions.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     claim_index: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_id: Mapped[uuid.UUID] = mapped_column(
@@ -48,6 +55,7 @@ class Citation(Base):
     )
 
     answer: Mapped[Answer] = relationship(back_populates="citations")
+    session: Mapped[ResearchSession | None] = relationship()
     chunk: Mapped[Chunk] = relationship(back_populates="citations")
 
     __table_args__ = (

@@ -20,9 +20,17 @@ from app.schemas.search import SearchResponse, SearchResult
 
 
 def assert_paper_searchable(
-    session: Session, settings: Settings, paper_id: uuid.UUID
+    session: Session,
+    settings: Settings,
+    paper_id: uuid.UUID,
+    research_session_id: uuid.UUID | None = None,
 ) -> Paper:
     paper = session.get(Paper, paper_id)
+    # Cross-session (or legacy NULL-session) papers are indistinguishable
+    # from missing ones, so another session cannot probe or use them.
+    # ``research_session_id=None`` is the direct-call/legacy scope.
+    if paper is not None and paper.session_id != research_session_id:
+        paper = None
     if paper is None:
         raise PaperNotFoundError(details={"paper_id": str(paper_id)})
     if paper.status != "ready":
@@ -41,13 +49,22 @@ def assert_paper_searchable(
 
 
 class SearchService:
-    def __init__(self, session: Session, services, settings: Settings):
+    def __init__(
+        self,
+        session: Session,
+        services,
+        settings: Settings,
+        research_session_id: uuid.UUID | None = None,
+    ):
         self.session = session
         self.services = services
         self.settings = settings
+        self.research_session_id = research_session_id
 
     def search(self, paper_id: uuid.UUID, query: str, limit: int) -> SearchResponse:
-        paper = assert_paper_searchable(self.session, self.settings, paper_id)
+        paper = assert_paper_searchable(
+            self.session, self.settings, paper_id, self.research_session_id
+        )
         try:
             chunks = self.services.rag.retriever.retrieve(
                 query,

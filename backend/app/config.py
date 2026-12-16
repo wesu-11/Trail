@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 MINILM_EMBEDDING_MODEL = "all-MiniLM-L6-v2"
@@ -86,6 +87,23 @@ class Settings(BaseSettings):
     database_url: str = ""
     data_dir: str = "./data"
 
+    # Anonymous browser-session libraries. The cookie is a browser-session
+    # cookie (no Max-Age/Expires) so a fresh browser session always starts
+    # with a new, empty library, while refreshes/navigation keep the same
+    # session. Server-side rows expire after ``session_ttl_hours`` of
+    # inactivity (sliding, based on last_seen_at).
+    session_cookie_name: str = "trail_session"
+    # None = derive from environment/CORS origins in the *_effective
+    # properties below. Production (cross-origin Pages -> Railway) sets
+    # SESSION_COOKIE_SECURE=true and SESSION_COOKIE_SAMESITE=none.
+    session_cookie_secure: bool | None = None
+    session_cookie_samesite: Literal["lax", "strict", "none"] | None = None
+    session_ttl_hours: float = 24.0
+    session_cleanup_batch_size: int = 100
+    # Minimum seconds between opportunistic expired-session sweeps in a
+    # process (0 = sweep on every session-establishing request, for tests).
+    session_cleanup_interval_seconds: float = 60.0
+
     arxiv_base_url: str = "https://export.arxiv.org/api/query"
     arxiv_timeout_seconds: float = 15.0
     arxiv_connect_timeout_seconds: float = 5.0
@@ -156,6 +174,98 @@ class Settings(BaseSettings):
                 return parsed
             return [item.strip() for item in text.split(",") if item.strip()]
         return value
+
+    @field_validator("session_cookie_samesite", mode="before")
+    @classmethod
+    def _normalize_samesite(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            return normalized or None
+        return value
+
+    @field_validator("session_cookie_name", mode="before")
+    @classmethod
+    def _normalize_cookie_name(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or "trail_session"
+        return value
+
+    @model_validator(mode="after")
+    def _validate_session_settings(self) -> Settings:
+        if self.session_ttl_hours <= 0:
+            raise ValueError("SESSION_TTL_HOURS must be greater than zero.")
+        if self.session_cleanup_batch_size < 1:
+            raise ValueError("SESSION_CLEANUP_BATCH_SIZE must be at least 1.")
+        if self.session_cleanup_interval_seconds < 0:
+            raise ValueError("SESSION_CLEANUP_INTERVAL_SECONDS must not be negative.")
+        # Browsers reject SameSite=None cookies without Secure; an explicit
+        # secure=false + samesite=none is a configuration error, not a
+        # silently-different runtime behavior. (samesite=none with secure
+        # unset still derives Secure=True via the middleware.)
+        if (
+            self.session_cookie_samesite_effective == "none"
+            and self.session_cookie_secure is False
+        ):
+            raise ValueError(
+                "SESSION_COOKIE_SAMESITE=none requires "
+                "SESSION_COOKIE_SECURE=true; browsers reject SameSite=None "
+                "cookies without the Secure attribute."
+            )
+        # Secure+Lax/Strict cannot persist cross-site (Pages -> Railway
+        # cookies are withheld): warn loudly instead of failing obscurely
+        # as mysteriously empty libraries. Same-site deployments may
+        # legitimately use Lax, hence a warning rather than an error.
+        if self.session_cookie_secure_effective and (
+            self.session_cookie_samesite_effective in {"lax", "strict"}
+        ):
+            for origin in self.cors_origins or []:
+                lowered = str(origin).strip().lower()
+                if (
+                    lowered.startswith("https://")
+                    and "localhost" not in lowered
+                    and "127.0.0.1" not in lowered
+                ):
+                    logging.getLogger("trail").warning(
+                        "Cookie is Secure but SameSite=%s while HTTPS CORS "
+                        "origins are configured: cross-site deployments "
+                        "need SESSION_COOKIE_SAMESITE=none or sessions will "
+                        "not persist.",
+                        self.session_cookie_samesite_effective,
+                    )
+                    break
+        return self
+
+    @property
+    def session_cookie_secure_effective(self) -> bool:
+        """Whether the session cookie requires HTTPS.
+
+        Explicit ``SESSION_COOKIE_SECURE`` wins. Otherwise HTTPS is required
+        in non-development environments and whenever a non-localhost HTTPS
+        CORS origin is configured (the Cloudflare Pages -> Railway shape),
+        while plain local development stays usable over http://localhost.
+        """
+
+        if self.session_cookie_secure is not None:
+            return bool(self.session_cookie_secure)
+        environment = (self.environment or "").strip().lower()
+        if environment in {"production", "prod", "staging"}:
+            return True
+        for origin in self.cors_origins or []:
+            lowered = str(origin).strip().lower()
+            if (
+                lowered.startswith("https://")
+                and "localhost" not in lowered
+                and "127.0.0.1" not in lowered
+            ):
+                return True
+        return False
+
+    @property
+    def session_cookie_samesite_effective(self) -> str:
+        if self.session_cookie_samesite:
+            return str(self.session_cookie_samesite).strip().lower()
+        return "none" if self.session_cookie_secure_effective else "lax"
 
     @property
     def has_gemini_api_key(self) -> bool:

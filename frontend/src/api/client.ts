@@ -29,6 +29,8 @@ export interface TrailApi {
   listLibrary(params?: PageParams): Promise<LibraryResponse>
   /** GET /api/v1/library/papers/{paper_id} */
   getPaper(paperId: string): Promise<PaperDetail>
+  /** DELETE /api/v1/library/papers/{paper_id} — current session's copy only. */
+  deleteLibraryPaper(paperId: string): Promise<void>
   /** POST /api/v1/search — semantic passages within one paper. */
   searchPaper(request: SearchRequest): Promise<SearchResponse>
   /** POST /api/v1/ask — one question about one paper, with citations. */

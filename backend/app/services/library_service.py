@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
@@ -74,6 +75,10 @@ class IngestionRegistry:
     def is_active(self, paper_id: uuid.UUID) -> bool:
         with self._lock:
             return paper_id in self._active
+
+    def active_ids(self) -> set[uuid.UUID]:
+        with self._lock:
+            return set(self._active)
 
     def wait_until_idle(self, paper_id: uuid.UUID, timeout: float) -> bool:
         deadline = time.monotonic() + timeout
@@ -250,10 +255,29 @@ def _run_with_deadline(
 
 
 class LibraryService:
-    def __init__(self, session: Session, services: AppServices, settings: Settings):
+    def __init__(
+        self,
+        session: Session,
+        services: AppServices,
+        settings: Settings,
+        research_session_id: uuid.UUID | None = None,
+    ):
         self.session = session
         self.services = services
         self.settings = settings
+        # Owning anonymous session for every paper lookup/creation. HTTP
+        # routes always pass the middleware-resolved session; direct
+        # service calls (tests/legacy tooling) omit it and scope to
+        # NULL-session legacy rows instead of seeing every session's papers.
+        self.research_session_id = research_session_id
+
+    def _session_condition(self):
+        if self.research_session_id is None:
+            return Paper.session_id.is_(None)
+        return Paper.session_id == self.research_session_id
+
+    def _is_own(self, paper: Paper) -> bool:
+        return paper.session_id == self.research_session_id
 
     def add_paper(self, external_id: str, *, force: bool = False) -> AddPaperResponse:
         """Add and ingest a paper, or reuse an already indexed one.
@@ -283,7 +307,9 @@ class LibraryService:
         # network call, and the state is re-checked under that lock.
         paper = self.session.scalar(
             select(Paper).where(
-                Paper.source == "arxiv", Paper.external_id == normalized_id
+                Paper.source == "arxiv",
+                Paper.external_id == normalized_id,
+                self._session_condition(),
             )
         )
         reused = self._reuse_or_reject(paper, force=force)
@@ -296,13 +322,26 @@ class LibraryService:
             if paper is None and discovered is None:
                 raise PaperNotFoundError(details={"external_id": normalized_id})
 
+        if paper is None:
+            # Re-check after discovery: another request may have inserted
+            # this session's copy meanwhile. (With a NULL legacy session the
+            # composite unique constraint cannot catch that race, since
+            # NULLs compare distinct, so the re-check matters there too.)
+            paper = self.session.scalar(
+                select(Paper).where(
+                    Paper.source == "arxiv",
+                    Paper.external_id == normalized_id,
+                    self._session_condition(),
+                )
+            )
+
         if paper is not None:
             # ``populate_existing`` overwrites the identity-mapped instance with
             # the locked row's current values.  Without it the re-check below
             # would see the stale snapshot taken before the lock was acquired.
             paper = self.session.scalar(
                 select(Paper)
-                .where(Paper.id == paper.id)
+                .where(Paper.id == paper.id, self._session_condition())
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
@@ -325,6 +364,7 @@ class LibraryService:
                     select(Paper).where(
                         Paper.source == "arxiv",
                         Paper.external_id == normalized_id,
+                        self._session_condition(),
                     )
                 )
                 reused = self._reuse_or_reject(existing, force=force)
@@ -407,6 +447,7 @@ class LibraryService:
     def _create_paper(self, discovered) -> Paper:
         published = discovered.published
         return Paper(
+            session_id=self.research_session_id,
             source=discovered.source or "arxiv",
             external_id=discovered.external_id,
             title=discovered.title,
@@ -736,6 +777,7 @@ class LibraryService:
         return Document(
             id=request.document_id,
             paper_id=paper.id,
+            session_id=paper.session_id,
             storage_path=result.storage_path,
             content_hash=result.content_hash,
             page_count=result.page_count,
@@ -759,6 +801,7 @@ class LibraryService:
             id=chunk_id,
             document_id=document.id,
             paper_id=paper.id,
+            session_id=paper.session_id,
             chunk_index=draft.chunk_index,
             section_path=draft.section_path,
             section_level=draft.section_level,
@@ -805,7 +848,7 @@ class LibraryService:
     ) -> AddPaperResponse:
         self.session.rollback()
         stored = self.session.get(Paper, paper.id)
-        if stored is None:
+        if stored is None or not self._is_own(stored):
             raise PaperNotFoundError(details={"paper_id": str(paper.id)})
         stored.status = "failed"
         stored.error = f"{code}: {message}" if code else message
@@ -838,11 +881,91 @@ class LibraryService:
             reused=reused,
         )
 
+    def delete_paper(self, paper_id: uuid.UUID) -> None:
+        """Delete one of the current session's papers and all dependent rows.
+
+        Other sessions' copies of the same arXiv paper are distinct rows
+        (unique per ``(session_id, source, external_id)``) and are never
+        touched. Deletion is rejected with 409 while an ingestion for this
+        paper is active (registry) or recently started, so it cannot
+        interfere with in-flight work; a stale ``processing`` row left by an
+        interrupted worker can still be deleted. Document/chunk/query/
+        answer/citation rows cascade from the paper row.
+        """
+
+        paper = self.session.scalar(
+            select(Paper)
+            .where(Paper.id == paper_id, self._session_condition())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if paper is None:
+            raise PaperNotFoundError(details={"paper_id": str(paper_id)})
+
+        if INGESTION_REGISTRY.is_active(paper_id):
+            self.session.rollback()
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper_id),
+                    "status": "processing",
+                    "reason": "ingestion_worker_still_running",
+                }
+            )
+        if paper.status == "processing":
+            started = _as_aware(paper.processing_started_at)
+            # Align with cleanup's has_active_ingestion: a processing row
+            # with no start timestamp is treated as active, not stale.
+            stale = (
+                started is not None
+                and (_now() - started).total_seconds()
+                > self.settings.processing_stale_seconds
+            )
+            if not stale:
+                self.session.rollback()
+                raise PaperProcessingError(
+                    details={"paper_id": str(paper_id), "status": paper.status}
+                )
+
+        document = paper.document
+        storage_path = document.storage_path if document is not None else None
+        source = paper.source
+        external_id = paper.external_id
+        self.session.delete(paper)
+        self.session.commit()
+
+        # Best-effort removal of the stored PDF. Paths are derived from the
+        # external id, so copies of the same paper in other sessions share
+        # the file. Unlink only when nothing else can still need it: no
+        # other persisted document references the path AND no other paper
+        # row for the same source/external id exists in any session. The
+        # paper-row check closes the in-flight window — a concurrent
+        # ingestion commits its (processing) paper row before downloading,
+        # but creates its document only after extraction, so counting
+        # documents alone would unlink a file being downloaded/extracted.
+        if storage_path:
+            try:
+                remaining_documents = self.session.scalar(
+                    select(func.count(Document.id)).where(
+                        Document.storage_path == storage_path
+                    )
+                )
+                remaining_papers = self.session.scalar(
+                    select(func.count(Paper.id)).where(
+                        Paper.source == source,
+                        Paper.external_id == external_id,
+                    )
+                )
+                if not remaining_documents and not remaining_papers:
+                    Path(storage_path).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove stored PDF %s", storage_path)
+
     def list_papers(self, limit: int, offset: int) -> PaperListResponse:
         papers = (
             self.session.scalars(
                 select(Paper)
                 .options(selectinload(Paper.document))
+                .where(self._session_condition())
                 .order_by(Paper.added_at.desc(), Paper.created_at.desc())
                 .offset(offset)
                 .limit(limit)
@@ -874,7 +997,7 @@ class LibraryService:
         paper = self.session.scalar(
             select(Paper)
             .options(selectinload(Paper.document))
-            .where(Paper.id == paper_id)
+            .where(Paper.id == paper_id, self._session_condition())
         )
         if paper is None:
             raise PaperNotFoundError(details={"paper_id": str(paper_id)})

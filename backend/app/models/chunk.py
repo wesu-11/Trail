@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from app.models.citation import Citation
     from app.models.document import Document
     from app.models.paper import Paper
+    from app.models.session import ResearchSession
 
 
 class Chunk(Base):
@@ -37,6 +38,12 @@ class Chunk(Base):
     )
     paper_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("research_sessions.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     section_path: Mapped[str | None] = mapped_column(Text)
@@ -61,6 +68,7 @@ class Chunk(Base):
     )
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+    session: Mapped[ResearchSession | None] = relationship()
     paper: Mapped[Paper] = relationship()
     citations: Mapped[list[Citation]] = relationship(
         back_populates="chunk",

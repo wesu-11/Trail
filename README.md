@@ -7,7 +7,8 @@ Trail lets you discover arXiv papers, build a searchable paper library, and ask 
 ## Features
 
 - **Discover:** Search arXiv by topic, author, or paper ID.
-- **Library:** Add papers, track processing status, and retry failed ingestion.
+- **Library:** Add papers, track processing status, retry failed ingestion, and delete papers.
+- **Private session libraries:** Every new browser session starts with an empty library; papers, documents, chunks, queries, answers and citations are scoped server-side to that session (no account or login).
 - **Paper details:** Explore abstracts, extracted sections, metadata, and references.
 - **Semantic search:** Find relevant passages with section and page context.
 - **Cited Q&A:** Ask questions about a single paper and receive evidence-backed answers with validated citations.
@@ -111,6 +112,18 @@ flowchart LR
 
 The ingestion pipeline runs synchronously within the API process. The RAG services are composed through `RAG_SERVICES_FACTORY`.
 
+## Session libraries, deletion, and cleanup
+
+Trail has no user accounts. On the first API call of a browser session the backend creates an anonymous **research session**, stores only a SHA-256 hash of its token in `research_sessions`, and returns the raw token in a secure, HttpOnly **browser-session cookie** (`trail_session`, no `Max-Age`/`Expires`). The cookie is sent on refresh and navigation, so the library persists within a visit; closing the browser ends the cookie, and the next visit starts with a new, empty library. Session ids/tokens are never returned in API JSON.
+
+Every paper row carries a `session_id` foreign key (unique per `(session_id, source, external_id)`), as do its documents, chunks, queries, answers and citations. Library, ingestion, search, Ask and answer lookups are filtered by the current session server-side, so one session cannot read or reuse another session's copy of a paper — each session ingests its own copy. Public arXiv discovery (`GET /api/v1/discovery/papers`) is session-independent. Cross-session ids return the same `404` as missing resources.
+
+**Delete:** `DELETE /api/v1/library/papers/{paper_id}` (204) deletes the current session's paper and cascades to its document, chunks/embeddings, queries, answers and citations. It returns `404` for another session's paper and `409` while an ingestion for that paper is active/recent. The library UI confirms before deleting and removes the row immediately on success.
+
+**Cleanup:** Sessions inactive for 24 hours (`SESSION_TTL_HOURS`, sliding on `last_seen_at`) are deleted with their data opportunistically — swept on scoped API traffic at most once per `SESSION_CLEANUP_INTERVAL_SECONDS` (default 60s, single-flight per process) and at startup, skipping sessions with an active ingestion — so no extra always-on service is needed. Presenting an expired cookie rotates transparently to a fresh empty library. Public discovery does not create sessions; only library/search/Ask operations do.
+
+**Existing production data:** migration `0004_session_ownership` adds nullable `session_id` columns. Pre-existing rows keep `NULL` and are never matched by the API, so legacy papers stay invisible to every new session rather than being exposed to all of them. To purge them after confirming they are unwanted: `DELETE FROM papers WHERE session_id IS NULL;` (cascades to dependents).
+
 ## Tech stack
 
 | Layer | Technologies |
@@ -149,7 +162,7 @@ pip install -r backend/requirements.txt
 cp .env.example .env
 ```
 
-Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`.
+Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`. For production cross-origin deployments (Cloudflare Pages frontend → Railway backend) also set `ENVIRONMENT=production`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=none`, and list the exact Pages origin in `CORS_ORIGINS` (credentialed CORS never allows `*`). See `.env.example`. Note `SameSite=None` cookies are third-party cookies: some browsers (Safari/Firefox tracking protections, private modes, partitioned storage) may block or evict them, in which case sessions will not persist across requests. Serving the frontend and API from the same site (e.g. a Pages proxy/route to the backend) avoids third-party-cookie restrictions entirely.
 
 ### 3. Run migrations and start the API
 
@@ -157,6 +170,8 @@ Configure `DATABASE_URL` and `GEMINI_API_KEY` in `.env`.
 alembic -c backend/alembic.ini upgrade head
 PYTHONPATH=backend:. uvicorn app.main:app --reload --port 8000
 ```
+
+Upgrading an existing deployment to session libraries is the same non-destructive migration (`0004_session_ownership`); no database reset is needed. Run `alembic -c backend/alembic.ini current` to verify the revision afterwards.
 
 API documentation: http://localhost:8000/docs
 

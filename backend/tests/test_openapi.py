@@ -16,6 +16,7 @@ def test_openapi_lists_contract_endpoints(app):
         "/api/v1/answers/{answer_id}",
     }
     assert set(paths["/api/v1/library/papers"]) == {"get", "post"}
+    assert set(paths["/api/v1/library/papers/{paper_id}"]) == {"get", "delete"}
     assert set(paths["/api/v1/search"]) == {"post"}
     assert set(paths["/api/v1/ask"]) == {"post"}
 

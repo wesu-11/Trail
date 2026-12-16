@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import answers, ask, discovery, health, library, search
+from app.api.session_middleware import SessionMiddleware
 from app.config import Settings, get_settings
 from app.db import create_engine_and_session_factory
 from app.errors import AppError, error_body
@@ -32,9 +33,23 @@ EXCEPTION_RESPONSES = {
 }
 
 
-def _lifespan(services: AppServices, engine):
+def _lifespan(services: AppServices, engine, session_factory=None, settings=None):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if session_factory is not None:
+            try:
+                from app.services.session_service import cleanup_expired_sessions
+
+                cleanup_expired_sessions(
+                    session_factory,
+                    ttl_hours=(settings.session_ttl_hours if settings else 24.0),
+                    processing_stale_seconds=(
+                        settings.processing_stale_seconds if settings else 600.0
+                    ),
+                    limit=(settings.session_cleanup_batch_size if settings else 100),
+                )
+            except Exception:  # noqa: BLE001 - startup sweep is best-effort
+                logger.exception("Startup expired-session sweep failed")
         try:
             yield
         finally:
@@ -46,6 +61,35 @@ def _lifespan(services: AppServices, engine):
                 engine.dispose()
 
     return lifespan
+
+
+_SESSION_SCOPED_TAGS = {"library", "search", "ask", "answers"}
+
+
+def _assert_session_coverage(app: FastAPI, settings: Settings) -> None:
+    """Fail startup if any session-scoped route could miss the middleware.
+
+    The session middleware only establishes sessions under the configured
+    API prefix. If a scoped router were ever mounted elsewhere (or the
+    middleware dropped), requests would reach the fail-closed dependencies
+    without a session and every scoped call would 500 — preferable to a
+    silent shared-library fallback, and better caught at startup.
+    """
+
+    if not any(entry.cls is SessionMiddleware for entry in app.user_middleware):
+        raise RuntimeError("SessionMiddleware is not mounted on the application.")
+    prefix = settings.api_prefix.rstrip("/")
+    for route in app.routes:
+        tags = set(getattr(route, "tags", []) or [])
+        if not tags & _SESSION_SCOPED_TAGS:
+            continue
+        path = getattr(route, "path", "") or ""
+        if prefix and not path.startswith(f"{prefix}/"):
+            raise RuntimeError(
+                f"Session-scoped route {path!r} is mounted outside the API "
+                f"prefix {prefix!r}; SessionMiddleware would not establish "
+                "a research session for it."
+            )
 
 
 def create_app(
@@ -67,12 +111,21 @@ def create_app(
         title=settings.app_name,
         version=settings.app_version,
         description="Trail research intelligence backend API.",
-        lifespan=_lifespan(services, engine),
+        lifespan=_lifespan(services, engine, session_factory, settings),
     )
     app.state.settings = settings
     app.state.services = services
     app.state.session_factory = session_factory
     app.state.engine = engine
+
+    # Session middleware is added first so CORS (added next) wraps it:
+    # preflight requests never create sessions, while credentialed actual
+    # responses still receive the session cookie.
+    app.add_middleware(
+        SessionMiddleware,
+        session_factory=session_factory,
+        settings=settings,
+    )
 
     if settings.cors_origins:
         app.add_middleware(
@@ -92,6 +145,8 @@ def create_app(
         answers.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)
+
+    _assert_session_coverage(app, settings)
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
