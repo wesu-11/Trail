@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useApi } from '../../api/context'
 import type { SearchResponse } from '../../api/types'
+import { isAbortError, usePendingRequest } from '../../lib/usePendingRequest'
 import { ElapsedTimer } from '../ElapsedTimer'
 import { EmptyState } from '../EmptyState'
 import { ErrorBanner } from '../ErrorBanner'
@@ -22,17 +23,32 @@ export function SearchPanel({ paperId }: { paperId: string }) {
   const api = useApi()
   const [query, setQuery] = useState('')
   const [state, setState] = useState<SearchState>({ phase: 'idle' })
+  // One in-flight search: a newer query aborts the older one, an identical
+  // in-flight query is ignored (duplicate submission), and unmount aborts.
+  const pending = usePendingRequest()
+  const activeQuery = useRef<string | null>(null)
 
   async function runSearch(rawQuery: string) {
     const trimmed = rawQuery.trim()
-    if (!trimmed) return
+    if (!trimmed || activeQuery.current === trimmed) return
+    const controller = pending.begin()
+    activeQuery.current = trimmed
     setQuery(trimmed)
     setState({ phase: 'loading', startedAt: Date.now() })
     try {
-      const response = await api.searchPaper({ paper_id: paperId, query: trimmed })
+      const response = await api.searchPaper(
+        { paper_id: paperId, query: trimmed },
+        controller.signal,
+      )
+      // Stale responses (superseded query or unmounted panel) never
+      // overwrite the newer state.
+      if (!pending.isCurrent(controller)) return
       setState({ phase: 'done', response })
     } catch (error) {
+      if (!pending.isCurrent(controller) || isAbortError(error)) return
       setState({ phase: 'error', error })
+    } finally {
+      if (pending.isCurrent(controller)) activeQuery.current = null
     }
   }
 
@@ -110,7 +126,7 @@ export function SearchPanel({ paperId }: { paperId: string }) {
                     </span>
                   )}
                 </div>
-                <p className="mt-2 text-[15px] leading-6 text-zinc-300">{result.text}</p>
+                <p className="mt-2 break-words text-[15px] leading-6 text-zinc-300">{result.text}</p>
               </li>
             ))}
           </ul>

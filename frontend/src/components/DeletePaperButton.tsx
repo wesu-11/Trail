@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApi } from '../api/context'
 import { btnSmall } from '../lib/styles'
 import { ErrorBanner } from './ErrorBanner'
@@ -25,20 +25,38 @@ export function DeletePaperButton({
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const mounted = useRef(true)
+  // Ref, not state: two clicks in the same tick see the same `deleting`
+  // value, but the ref flips synchronously and prevents a double DELETE.
+  const deletingRef = useRef(false)
+
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
 
   async function handleConfirm() {
+    if (deletingRef.current) return
+    deletingRef.current = true
     setDeleting(true)
     setError(null)
     try {
+      // The delete itself is intentionally not aborted on unmount: it is a
+      // mutation whose server outcome must be reflected in the library cache.
       await api.deleteLibraryPaper(paperId)
       queryClient.removeQueries({ queryKey: ['paper', paperId] })
       await queryClient.invalidateQueries({ queryKey: ['library'] })
       onDeleted?.()
     } catch (err) {
-      setError(err)
-      setConfirming(false)
+      if (mounted.current) {
+        setError(err)
+        setConfirming(false)
+      }
     } finally {
-      setDeleting(false)
+      deletingRef.current = false
+      if (mounted.current) setDeleting(false)
     }
   }
 

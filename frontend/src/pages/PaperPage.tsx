@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { waitForIngestion } from '../api/addPaper'
 import { useApi } from '../api/context'
 import type { PaperDetail } from '../api/types'
 import { normalizeAuthors } from '../lib/authors'
+import { ingestionRefetchInterval } from '../lib/polling'
 import { safeExternalUrl } from '../lib/url'
 import { DeletePaperButton } from '../components/DeletePaperButton'
 import { ErrorBanner } from '../components/ErrorBanner'
@@ -71,14 +72,29 @@ export function PaperPage() {
   const paperQuery = useQuery({
     queryKey: ['paper', paperId],
     enabled: Boolean(paperId),
-    queryFn: () => api.getPaper(paperId as string),
-    refetchInterval: (query) =>
-      query.state.data?.status === 'queued' || query.state.data?.status === 'processing'
-        ? 1500
-        : false,
+    // The query signal cancels the read when the route unmounts.
+    queryFn: ({ signal }) => api.getPaper(paperId as string, signal),
+    refetchInterval: (query) => ingestionRefetchInterval(query.state.data?.status),
   })
 
-  if (paperQuery.isPending) {
+  // The list view caches the same paper row; once processing settles here,
+  // mark it stale so navigating back never shows a queued/processing ghost.
+  const paperStatus = paperQuery.data?.status
+  useEffect(() => {
+    if (paperStatus === 'ready' || paperStatus === 'failed') {
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+    }
+  }, [paperStatus, queryClient])
+
+  if (!paperQuery.data) {
+    if (paperQuery.isError) {
+      return (
+        <div className="space-y-4">
+          <BackLink />
+          <ErrorBanner error={paperQuery.error} onRetry={() => void paperQuery.refetch()} />
+        </div>
+      )
+    }
     return (
       <div className="space-y-6">
         <BackLink />
@@ -87,19 +103,29 @@ export function PaperPage() {
     )
   }
 
-  if (paperQuery.isError) {
-    return (
-      <div className="space-y-4">
-        <BackLink />
-        <ErrorBanner error={paperQuery.error} onRetry={() => void paperQuery.refetch()} />
-      </div>
-    )
-  }
-
   const paper = paperQuery.data
   const ready = paper.status === 'ready'
   const url = arxivUrl(paper)
   const authors = authorsLine(paper)
+
+  const enabledTabs = TABS.filter(
+    (entry) => ready || (entry.id !== 'search' && entry.id !== 'ask'),
+  )
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, id: Tab) {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+    if (!keys.includes(event.key)) return
+    event.preventDefault()
+    const current = enabledTabs.findIndex((entry) => entry.id === id)
+    let next = current
+    if (event.key === 'ArrowRight') next = (current + 1) % enabledTabs.length
+    if (event.key === 'ArrowLeft') next = (current - 1 + enabledTabs.length) % enabledTabs.length
+    if (event.key === 'Home') next = 0
+    if (event.key === 'End') next = enabledTabs.length - 1
+    const target = enabledTabs[next]
+    setTab(target.id)
+    document.getElementById(`tab-${target.id}`)?.focus()
+  }
 
   async function handleRetry() {
     if (!paper?.external_id) return
@@ -161,6 +187,11 @@ export function PaperPage() {
         </div>
       </div>
 
+      {/* A failed background poll keeps the last good detail visible. */}
+      {paperQuery.isError && (
+        <ErrorBanner error={paperQuery.error} onRetry={() => void paperQuery.refetch()} />
+      )}
+
       {(paper.status === 'queued' || paper.status === 'processing') && (
         <div
           className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500/50 bg-amber-950/15 px-4 py-2.5 text-[15px] text-amber-200/80"
@@ -210,10 +241,14 @@ export function PaperPage() {
             return (
               <button
                 key={id}
+                id={`tab-${id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 aria-disabled={disabled}
+                aria-controls={`panel-${id}`}
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(event) => handleTabKeyDown(event, id)}
                 onClick={() => !disabled && setTab(id)}
                 className={`${tabButton} ${active ? tabButtonActive : tabButtonInactive} ${
                   disabled ? 'cursor-not-allowed opacity-40' : ''
@@ -230,15 +265,31 @@ export function PaperPage() {
       </div>
 
       {/* Panels stay mounted so in-progress work (search results, answers)
-          survives tab switches; inactive panels are hidden with CSS. */}
-      <div role="tabpanel" className="pt-2">
-        <div className={tab === 'overview' ? undefined : 'hidden'}>
+          survives tab switches; the `hidden` attribute removes inactive
+          panels from the accessibility tree without unmounting them. */}
+      <div className="pt-2">
+        <div
+          role="tabpanel"
+          id="panel-overview"
+          aria-labelledby="tab-overview"
+          hidden={tab !== 'overview'}
+        >
           <OverviewPanel paper={paper} />
         </div>
-        <div className={tab === 'references' ? undefined : 'hidden'}>
+        <div
+          role="tabpanel"
+          id="panel-references"
+          aria-labelledby="tab-references"
+          hidden={tab !== 'references'}
+        >
           <ReferencesPanel paper={paper} />
         </div>
-        <div className={tab === 'search' ? undefined : 'hidden'}>
+        <div
+          role="tabpanel"
+          id="panel-search"
+          aria-labelledby="tab-search"
+          hidden={tab !== 'search'}
+        >
           {ready ? (
             <SearchPanel paperId={paper.paper_id} />
           ) : (
@@ -247,7 +298,12 @@ export function PaperPage() {
             </p>
           )}
         </div>
-        <div className={tab === 'ask' ? undefined : 'hidden'}>
+        <div
+          role="tabpanel"
+          id="panel-ask"
+          aria-labelledby="tab-ask"
+          hidden={tab !== 'ask'}
+        >
           {ready ? (
             <AskPanel paperId={paper.paper_id} paperUrl={url} />
           ) : (

@@ -230,6 +230,8 @@ describe('PaperPage: ask and citations', () => {
 
     const answer = await screen.findByTestId('answer-view')
     expect(within(answer).getByText('Verified answer')).toBeInTheDocument()
+    // Focus moves to the finished answer, then to the activated evidence.
+    expect(answer).toHaveFocus()
     // Trail's sources are a separate numbered list, not markers parsed from prose.
     await user.click(screen.getByRole('button', { name: 'Go to source 1' }))
     const card = screen.getByTestId('evidence-card-1')
@@ -289,5 +291,29 @@ describe('PaperPage: ask and citations', () => {
 
     await user.click(screen.getByRole('button', { name: 'Summarize the abstract.' }))
     expect(await screen.findByTestId('answer-view')).toBeInTheDocument()
+  })
+})
+
+describe('PaperPage: tab accessibility', () => {
+  it('links tabs to panels and supports arrow-key navigation', async () => {
+    await openReadyPaper()
+    const user = userEvent.setup()
+
+    const overview = await screen.findByRole('tab', { name: 'Overview' })
+    expect(overview).toHaveAttribute('aria-controls', 'panel-overview')
+    expect(overview).toHaveAttribute('tabindex', '0')
+    overview.focus()
+
+    await user.keyboard('{ArrowRight}')
+    const references = screen.getByRole('tab', { name: /References/ })
+    expect(references).toHaveFocus()
+    expect(references).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel', { name: /References/ })).toBeVisible()
+    const overviewPanel = document.getElementById('panel-overview')
+    expect(overviewPanel).toHaveAttribute('aria-labelledby', 'tab-overview')
+    expect(overviewPanel).not.toBeVisible()
+
+    await user.keyboard('{Home}')
+    expect(overview).toHaveFocus()
   })
 })

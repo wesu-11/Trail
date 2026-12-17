@@ -70,7 +70,7 @@ export async function addLibraryPaperWithRetry(
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      const accepted = await api.addLibraryPaper(externalId)
+      const accepted = await api.addLibraryPaper(externalId, options.signal)
       return await waitForIngestion(api, accepted, { signal: options.signal })
     } catch (error) {
       const isLast = attempt === attempts - 1

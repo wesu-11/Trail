@@ -62,6 +62,8 @@ describe('AnswerView', () => {
     const card = screen.getByTestId('evidence-card-1')
     expect(card.className).toContain('bg-indigo-400')
     expect(scrollSpy).toHaveBeenCalled()
+    // Keyboard/screen-reader focus follows the viewport to the evidence.
+    expect(card).toHaveFocus()
     scrollSpy.mockRestore()
   })
 

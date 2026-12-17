@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AskResponse, Citation } from '../api/types'
 import { eyebrow } from '../lib/styles'
 import { safeExternalUrl } from '../lib/url'
@@ -134,6 +134,13 @@ export function AnswerView({
   paperUrl?: string | null
 }) {
   const [active, setActive] = useState<number | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  // Move focus to the finished answer so keyboard and screen-reader users are
+  // not left on the (now replaced) loading indicator or submit button.
+  useEffect(() => {
+    rootRef.current?.focus({ preventScroll: true })
+  }, [])
 
   const citations = response.citations
   const insufficient =
@@ -141,12 +148,27 @@ export function AnswerView({
 
   function goToCitation(n: number) {
     setActive(n)
-    document.getElementById(`evidence-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const target = document.getElementById(`evidence-${n}`)
+    if (!target) return
+    const reduceMotion =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    target.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'center',
+    })
+    // Move focus with the viewport so keyboard/screen-reader users land on
+    // the evidence they activated instead of staying on the source button.
+    target.focus({ preventScroll: true })
   }
 
   if (insufficient) {
     return (
-      <div className="space-y-4" data-testid="insufficient-answer">
+      <div
+        ref={rootRef}
+        tabIndex={-1}
+        className="space-y-4 focus:outline-none"
+        data-testid="insufficient-answer"
+      >
         <div className="border-l-2 border-amber-500/50 bg-amber-950/15 px-4 py-3">
           <div className="flex items-center gap-2">
             <VerificationState status="insufficient" />
@@ -166,7 +188,12 @@ export function AnswerView({
   }
 
   return (
-    <div className="space-y-6" data-testid="answer-view">
+    <div
+      ref={rootRef}
+      tabIndex={-1}
+      className="space-y-6 focus:outline-none"
+      data-testid="answer-view"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <VerificationState status={response.verification_status} />
         {response.latency_ms != null && (
@@ -228,7 +255,8 @@ export function AnswerView({
                   key={`${citation.chunk_id}-${index}`}
                   id={`evidence-${n}`}
                   data-testid={`evidence-card-${n}`}
-                  className={`scroll-mt-24 py-4 transition-colors first:pt-0 ${
+                  tabIndex={-1}
+                  className={`scroll-mt-24 py-4 transition-colors first:pt-0 focus:outline-none ${
                     isActive ? 'bg-indigo-400/[0.04]' : ''
                   }`}
                 >

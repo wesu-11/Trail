@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useApi } from '../../api/context'
 import type { AskResponse } from '../../api/types'
+import { isAbortError, usePendingRequest } from '../../lib/usePendingRequest'
 import { AnswerView } from '../AnswerView'
 import { ElapsedTimer } from '../ElapsedTimer'
 import { EmptyState } from '../EmptyState'
@@ -24,17 +25,31 @@ export function AskPanel({ paperId, paperUrl }: { paperId: string; paperUrl?: st
   const api = useApi()
   const [question, setQuestion] = useState('')
   const [state, setState] = useState<AskState>({ phase: 'idle' })
+  // One in-flight question: a new one aborts the old request, repeating the
+  // in-flight question is ignored, and unmount aborts so late responses
+  // cannot update an unmounted panel.
+  const pending = usePendingRequest()
+  const activeQuestion = useRef<string | null>(null)
 
   async function submit(rawQuestion: string) {
     const trimmed = rawQuestion.trim()
-    if (!trimmed) return
+    if (!trimmed || activeQuestion.current === trimmed) return
+    const controller = pending.begin()
+    activeQuestion.current = trimmed
     setQuestion(trimmed)
     setState({ phase: 'loading', startedAt: Date.now() })
     try {
-      const response = await api.ask({ paper_id: paperId, question: trimmed })
+      const response = await api.ask(
+        { paper_id: paperId, question: trimmed },
+        controller.signal,
+      )
+      if (!pending.isCurrent(controller)) return
       setState({ phase: 'done', response })
     } catch (error) {
+      if (!pending.isCurrent(controller) || isAbortError(error)) return
       setState({ phase: 'error', error })
+    } finally {
+      if (pending.isCurrent(controller)) activeQuestion.current = null
     }
   }
 
