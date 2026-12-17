@@ -564,9 +564,12 @@ class GeminiLLMProvider:
         Retries happen only for transient failures (timeouts, connection
         errors, 408/429/5xx, malformed/truncated-shape output) and never for
         permanent ones (missing/invalid credentials, other 4xx, safety
-        blocks, ``MAX_TOKENS`` truncation).  ``Retry-After`` is honoured but a
-        wait that would reach or pass the total deadline is skipped, and each
-        attempt's per-phase timeout is clamped to the remaining budget.
+        blocks).  ``MAX_TOKENS`` truncation IS retryable with a bounded
+        number of attempts (max ``max_attempts``), and each retry's per-attempt
+        timeout is clamped to the remaining deadline.  ``Retry-After`` is
+        honoured but a wait that would reach or pass the total deadline is
+        skipped, and each attempt's per-phase timeout is clamped to the
+        remaining budget.
         """
 
         deadline = time.monotonic() + self.total_timeout_seconds
@@ -890,7 +893,7 @@ class GeminiLLMProvider:
             raise GenerationError(
                 "The Gemini response was truncated at the maximum output tokens.",
                 code="output_truncated",
-                retryable=False,
+                retryable=True,
                 details=usage_details,
             )
         if finish_reason in _BLOCKING_FINISH_REASONS:

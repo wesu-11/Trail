@@ -22,6 +22,55 @@ function renderAnswerText(answer: string): ReactNode {
   return answer
 }
 
+/**
+ * Machine-readable backend warnings (rejected claims, repair outcomes) are
+ * rendered as short human sentences; unknown warnings stay verbatim so the
+ * backend can add new ones without a frontend deploy.
+ */
+function formatWarning(warning: string): string {
+  if (warning === 'repair_attempted') {
+    return 'An automatic repair attempt was made to recover missing evidence.'
+  }
+  if (warning === 'repair_outcome:recovered') {
+    return 'The repair recovered additional verified evidence.'
+  }
+  if (warning === 'repair_outcome:partial') {
+    return 'The repair recovered some evidence; other claims remain unverified.'
+  }
+  if (warning === 'repair_outcome:no_improvement') {
+    return 'The repair did not recover additional evidence.'
+  }
+  if (warning.startsWith('repair_recovered_claims:')) {
+    return `${warning.slice('repair_recovered_claims:'.length)} additional claim(s) were verified.`
+  }
+  if (warning.startsWith('repair_unresolved_claims:')) {
+    return `${warning.slice('repair_unresolved_claims:'.length)} claim(s) could not be verified and are omitted.`
+  }
+  if (warning.startsWith('repair_failed:')) {
+    const code = warning.slice('repair_failed:'.length).replaceAll('_', ' ')
+    return `The repair attempt failed (${code}); the verified part of the answer is shown.`
+  }
+  if (warning.startsWith('claim_dropped:')) {
+    const reason = warning.slice('claim_dropped:'.length).replaceAll('_', ' ')
+    return `A claim was rejected during verification (${reason}).`
+  }
+  return warning
+}
+
+function Warnings({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null
+  return (
+    <div className="border-l-2 border-amber-500/40 bg-amber-950/10 px-4 py-2.5" role="status">
+      <p className="text-[13px] font-medium text-amber-300/80">Warnings</p>
+      <ul className="mt-1 space-y-0.5 text-[13px] text-amber-200/60">
+        {warnings.map((warning, index) => (
+          <li key={`${warning}-${index}`}>{formatWarning(warning)}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function VerificationState({ status }: { status: AskResponse['verification_status'] }) {
   const map: Record<string, { label: string; className: string }> = {
     verified: { label: 'Verified answer', className: 'text-emerald-200/70' },
@@ -102,12 +151,15 @@ export function AnswerView({
           <div className="flex items-center gap-2">
             <VerificationState status="insufficient" />
           </div>
-          <p className="mt-2 text-[15px] leading-6 text-amber-100/80">{response.answer}</p>
+          <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-amber-100/80">
+            {response.answer}
+          </p>
           <p className="mt-1.5 text-[13px] leading-5 text-amber-400/60">
             Trail only answers from passages retrieved inside this paper, and shows no citations it
             could not verify. Try rephrasing the question.
           </p>
         </div>
+        <Warnings warnings={response.warnings ?? []} />
         <RunDetails response={response} />
       </div>
     )
@@ -122,20 +174,14 @@ export function AnswerView({
         )}
       </div>
 
-      {response.warnings && response.warnings.length > 0 && (
-        <div className="border-l-2 border-amber-500/40 bg-amber-950/10 px-4 py-2.5" role="status">
-          <p className="text-[13px] font-medium text-amber-300/80">Warnings</p>
-          <ul className="mt-1 space-y-0.5 text-[13px] text-amber-200/60">
-            {response.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <Warnings warnings={response.warnings ?? []} />
 
       <div className="rounded-md border border-zinc-800/80 bg-zinc-950/50 px-5 py-4">
         <p className={eyebrow}>Answer</p>
-        <p className="mt-2 whitespace-pre-wrap text-[15px] leading-7 text-zinc-200" data-testid="answer-text">
+        <p
+          className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7 text-zinc-200"
+          data-testid="answer-text"
+        >
           {renderAnswerText(response.answer)}
         </p>
       </div>
@@ -150,7 +196,7 @@ export function AnswerView({
             const n = index + 1
             return (
               <button
-                key={citation.chunk_id}
+                key={`${citation.chunk_id}-${index}`}
                 type="button"
                 onClick={() => goToCitation(n)}
                 aria-label={`Go to source ${n}`}
@@ -179,7 +225,7 @@ export function AnswerView({
               const isActive = active === n
               return (
                 <div
-                  key={citation.chunk_id}
+                  key={`${citation.chunk_id}-${index}`}
                   id={`evidence-${n}`}
                   data-testid={`evidence-card-${n}`}
                   className={`scroll-mt-24 py-4 transition-colors first:pt-0 ${
@@ -200,7 +246,7 @@ export function AnswerView({
                     </span>
                   </div>
 
-                  <blockquote className="mt-2 border-l border-indigo-400/30 pl-3 text-[15px] leading-6 text-zinc-300">
+                  <blockquote className="mt-2 break-words border-l border-indigo-400/30 pl-3 text-[15px] leading-6 text-zinc-300">
                     “{citation.quote}”
                   </blockquote>
 

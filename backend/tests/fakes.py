@@ -243,6 +243,12 @@ class FakeGenerator:
 
     def __init__(self) -> None:
         self.error: Exception | None = None
+        # Per-call overrides for repair tests (consumed in order; a ``None``
+        # entry means "this call succeeds", then the plain ``error``/``output``
+        # fields apply again).
+        self.error_sequence: list[Exception | None] = []
+        self.outputs: list[dict] = []
+        self.prompts: list[str] = []
         self.generation_metadata: dict | None = None
         self.closed = False
         self.output: dict = {
@@ -268,8 +274,20 @@ class FakeGenerator:
         max_tokens: int | None = None,
     ) -> dict:
         self.calls += 1
-        if self.error is not None:
+        self.prompts.append(prompt)
+        if self.error_sequence:
+            queued_error = self.error_sequence.pop(0)
+            if queued_error is not None:
+                raise queued_error
+        elif self.error is not None:
             raise self.error
+        if self.outputs:
+            queued_output = self.outputs.pop(0)
+            if self.generation_metadata is not None:
+                output = _MetadataOutput(queued_output)
+                output.generation_metadata = dict(self.generation_metadata)
+                return output
+            return queued_output
         if self.generation_metadata is not None:
             output = _MetadataOutput(self.output)
             output.generation_metadata = dict(self.generation_metadata)
@@ -284,6 +302,9 @@ class FakeValidator:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.result: ValidationResult | None = None
+        # Per-call overrides for repair tests (consumed in order).
+        self.results: list[ValidationResult] = []
+        self.retrieved_chunks: list[list[RetrievedChunk]] = []
         self.calls = 0
 
     def validate(
@@ -292,8 +313,11 @@ class FakeValidator:
         retrieved_chunks: list[RetrievedChunk],
     ) -> ValidationResult:
         self.calls += 1
+        self.retrieved_chunks.append(list(retrieved_chunks))
         if self.error is not None:
             raise self.error
+        if self.results:
+            return self.results.pop(0)
         if self.result is not None:
             return self.result
         if not retrieved_chunks:

@@ -592,6 +592,9 @@ def test_build_services_shares_one_embedder_across_paths():
     assert services.retriever.embedder is embedder
     # Ingestion chunking uses the shared embedder's exact tokenizer.
     assert services.ingestion.token_counter("one two three") == 3
+    # Ask context budgeting uses the same exact tokenizer (three words plus
+    # [CLS]/[SEP]), not the character-based approximation (which returns 3).
+    assert services.context_builder.token_counter("one two three") == 5
     assert len(embedder.embed_query("what dropout?")) == 384
     assert len(factory.calls) == 1
 

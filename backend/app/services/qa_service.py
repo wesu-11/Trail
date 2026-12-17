@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -7,6 +8,7 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
+from rag.ingestion.tokens import estimate_tokens
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -24,6 +26,7 @@ from app.errors import (
 from app.interfaces import (
     ANSWER_SCHEMA,
     ClaimResult,
+    ContextBundle,
     GenerationError,
     PipelineError,
     RetrievedChunk,
@@ -32,6 +35,12 @@ from app.interfaces import (
 )
 from app.models import Answer, Chunk, Citation, Paper, Query
 from app.schemas.ask import AskCitation, AskResponse
+from app.services.answer_repair import (
+    RepairStats,
+    build_repair_prompt,
+    merge_repair,
+    should_attempt_repair,
+)
 from app.services.search_service import assert_paper_searchable, release_paper_snapshot
 
 logger = logging.getLogger("trail.qa")
@@ -150,6 +159,17 @@ class QAService:
         self.settings = settings
         self.research_session_id = research_session_id
 
+    def _schema_token_count(self) -> int:
+        """Return the token count of the ANSWER_SCHEMA instruction appended
+        to the prompt.
+
+        This mirrors the ``estimate_tokens`` counter used by the context builder
+        (or the embedder's exact counter), so the budget reserved here is consistent
+        with what the context builder's shrink loop will enforce.
+        """
+        schema_str = json.dumps(ANSWER_SCHEMA)
+        return estimate_tokens(schema_str)
+
     def ask(
         self,
         paper_id: uuid.UUID,
@@ -175,6 +195,9 @@ class QAService:
         # orphaned rows, and a paper deleted mid-flight still surfaces as the
         # same 409 at persistence via the paper foreign key.
         timings_ms: dict[str, int] = {}
+        repair_stats = RepairStats()
+        context: ContextBundle | None = None
+        generation_metadata: dict[str, Any] | None = None
 
         stage_started = time.perf_counter()
         try:
@@ -191,6 +214,15 @@ class QAService:
         if not candidates:
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
+            diagnostics = self._ask_diagnostics(
+                candidates=[],
+                context=None,
+                generation_metadata=None,
+                validation=validation,
+                repair_stats=repair_stats,
+                timings_ms=timings_ms,
+                latency_ms=latency,
+            )
             persist_started = time.perf_counter()
             answer = self._persist_answer_guarded(
                 paper,
@@ -200,17 +232,30 @@ class QAService:
                 question=question,
                 candidate_limit=candidate_limit,
                 stage_timings_ms=dict(timings_ms),
+                diagnostics=diagnostics,
             )
             timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
-            self._log_ask_completed(answer, paper, validation, [], 0, None, timings_ms)
+            self._log_ask_completed(
+                answer, paper, validation, [], 0, None, timings_ms, diagnostics
+            )
             return self._build_response(answer, paper, validation, [], latency)
 
         stage_started = time.perf_counter()
+        # Reserve token budget for the Gemini schema instruction that is
+        # appended to the prompt in generate_structured.  The answer schema
+        # is ~240 tokens with the approximation counter; using estimate_tokens
+        # mirrors the context builder's counter so the shrink loop below
+        # produces a prompt that fits Gemini's total limit.
+        schema_token_count = self._schema_token_count()
+        effective_budget = max(
+            0, self.settings.ask_context_token_budget - schema_token_count
+        )
         try:
             context = self.services.rag.context_builder.build(
                 candidates,
                 question,
-                max_chunks=8,
+                max_chunks=self.settings.ask_context_max_chunks,
+                token_budget=effective_budget,
             )
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
@@ -219,6 +264,15 @@ class QAService:
         if not context.chunks or not context.prompt.strip():
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
+            diagnostics = self._ask_diagnostics(
+                candidates=candidates,
+                context=context,
+                generation_metadata=None,
+                validation=validation,
+                repair_stats=repair_stats,
+                timings_ms=timings_ms,
+                latency_ms=latency,
+            )
             persist_started = time.perf_counter()
             answer = self._persist_answer_guarded(
                 paper,
@@ -228,10 +282,11 @@ class QAService:
                 question=question,
                 candidate_limit=candidate_limit,
                 stage_timings_ms=dict(timings_ms),
+                diagnostics=diagnostics,
             )
             timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
             self._log_ask_completed(
-                answer, paper, validation, candidates, 0, None, timings_ms
+                answer, paper, validation, candidates, 0, None, timings_ms, diagnostics
             )
             return self._build_response(answer, paper, validation, candidates, latency)
 
@@ -243,6 +298,9 @@ class QAService:
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
         timings_ms["generation_ms"] = self._stage_elapsed(stage_started)
+        generation_metadata = getattr(model_output, "generation_metadata", None)
+        if not isinstance(generation_metadata, dict):
+            generation_metadata = None
 
         stage_started = time.perf_counter()
         try:
@@ -251,13 +309,32 @@ class QAService:
             )
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
+        timings_ms["validation_ms"] = self._stage_elapsed(stage_started)
+
+        # One bounded repair for a partially validated answer: the repaired
+        # claims go through the same validator against the same evidence and
+        # are merged with (never substituted for) the verified ones.  A
+        # repair failure keeps the original partial answer.
+        if should_attempt_repair(
+            validation, enabled=self.settings.answer_repair_enabled
+        ):
+            repair_started = time.perf_counter()
+            validation, repair_stats = self._attempt_answer_repair(
+                context, model_output, validation
+            )
+            timings_ms["repair_ms"] = self._stage_elapsed(repair_started)
 
         validation = self._sanitize_validation(validation, candidates, paper)
-        timings_ms["validation_ms"] = self._stage_elapsed(stage_started)
         latency = self._elapsed(started)
-        generation_metadata = getattr(model_output, "generation_metadata", None)
-        if not isinstance(generation_metadata, dict):
-            generation_metadata = None
+        diagnostics = self._ask_diagnostics(
+            candidates=candidates,
+            context=context,
+            generation_metadata=generation_metadata,
+            validation=validation,
+            repair_stats=repair_stats,
+            timings_ms=timings_ms,
+            latency_ms=latency,
+        )
 
         persist_started = time.perf_counter()
         answer = self._persist_answer_guarded(
@@ -270,6 +347,7 @@ class QAService:
             candidate_limit=candidate_limit,
             stage_timings_ms=dict(timings_ms),
             generation_metadata=generation_metadata,
+            diagnostics=diagnostics,
         )
         timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
         self._log_ask_completed(
@@ -280,8 +358,58 @@ class QAService:
             len(context.chunks),
             generation_metadata,
             timings_ms,
+            diagnostics,
         )
         return self._build_response(answer, paper, validation, candidates, latency)
+
+    def _attempt_answer_repair(
+        self,
+        context: ContextBundle,
+        model_output: dict[str, Any],
+        validation: ValidationResult,
+    ) -> tuple[ValidationResult, RepairStats]:
+        """Run exactly one repair generation and revalidate its claims.
+
+        Every repaired claim is checked by the citation validator against the
+        original context chunks; a claim is accepted only when that validator
+        marks it verified.  Provider failures during repair are non-fatal:
+        the caller keeps the original partial answer.
+        """
+
+        prompt = build_repair_prompt(context.prompt, model_output, validation)
+        repair_metadata: dict[str, Any] | None = None
+        try:
+            repaired_output = self.services.rag.generator.generate_structured(
+                prompt, ANSWER_SCHEMA
+            )
+            repaired = self.services.rag.validator.validate(
+                repaired_output, context.chunks
+            )
+            repair_metadata = getattr(repaired_output, "generation_metadata", None)
+        except PipelineError as exc:
+            logger.warning("answer_repair_failed code=%s", exc.code)
+            warnings = ["repair_attempted", f"repair_failed:{exc.code}"]
+            return (
+                replace(validation, warnings=[*validation.warnings, *warnings]),
+                RepairStats(
+                    attempted=True,
+                    outcome="failed",
+                    error_code=exc.code,
+                    warnings=warnings,
+                ),
+            )
+        merged, stats = merge_repair(validation, repaired)
+        if isinstance(repair_metadata, dict):
+            stats.finish_reason = repair_metadata.get("finish_reason")
+            stats.prompt_token_count = repair_metadata.get("prompt_token_count")
+            stats.candidates_token_count = repair_metadata.get("candidates_token_count")
+        logger.info(
+            "answer_repair_completed outcome=%s recovered=%d unresolved=%d",
+            stats.outcome,
+            stats.recovered_claims,
+            stats.unresolved_claims,
+        )
+        return merged, stats
 
     def get_answer(self, answer_id: uuid.UUID) -> AskResponse:
         answer = self.session.scalar(
@@ -379,6 +507,66 @@ class QAService:
     def _stage_elapsed(self, started: float) -> int:
         return int((time.perf_counter() - started) * 1000)
 
+    def _ask_diagnostics(
+        self,
+        *,
+        candidates: list[RetrievedChunk],
+        context: ContextBundle | None,
+        generation_metadata: dict[str, Any] | None,
+        validation: ValidationResult,
+        repair_stats: RepairStats,
+        timings_ms: dict[str, int],
+        latency_ms: int,
+    ) -> dict[str, Any]:
+        """Content-free per-Ask diagnostics persisted in ``answer_json``.
+
+        Counts ids and reasons only -- never question, answer or quote text.
+        """
+
+        rejection_reasons: dict[str, int] = {}
+        for warning in validation.warnings:
+            if warning.startswith("claim_dropped:"):
+                reason = warning[len("claim_dropped:") :]
+                rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
+        selected_ids = (
+            {chunk.chunk_id for chunk in context.chunks} if context else set()
+        )
+        cited_ids = {
+            citation.chunk_id
+            for citation in validation.citations
+            if citation.support_status == "verified"
+            and citation.chunk_id in selected_ids
+        }
+        sections = (
+            sorted(
+                {chunk.section_path for chunk in context.chunks if chunk.section_path}
+            )
+            if context
+            else []
+        )
+        metadata = generation_metadata or {}
+        return {
+            "candidate_count": len(candidates),
+            "selected_chunk_count": len(selected_ids),
+            "context_token_count": context.estimated_tokens if context else 0,
+            "context_sections": sections,
+            "context_warnings": list(context.warnings) if context else [],
+            "cited_chunk_count": len(cited_ids),
+            "evidence_coverage": (
+                round(len(cited_ids) / len(selected_ids), 4) if selected_ids else 0.0
+            ),
+            "finish_reason": metadata.get("finish_reason"),
+            "prompt_token_count": metadata.get("prompt_token_count"),
+            "candidates_token_count": metadata.get("candidates_token_count"),
+            "rejected_claim_count": validation.dropped_claim_count,
+            "rejection_reasons": rejection_reasons,
+            "repair": repair_stats.to_dict(),
+            "final_verified_claim_count": len(validation.claims),
+            "verification_status": validation.verification_status,
+            "stage_timings_ms": dict(timings_ms),
+            "latency_ms": latency_ms,
+        }
+
     def _generator_identity(self) -> tuple[str, str]:
         """Actual generator provenance, falling back to configuration.
 
@@ -404,6 +592,7 @@ class QAService:
         context_chunk_count: int,
         generation_metadata: dict[str, Any] | None,
         timings_ms: dict[str, int],
+        diagnostics: dict[str, Any] | None = None,
     ) -> None:
         """One structured, content-free diagnostics line per completed Ask.
 
@@ -412,11 +601,16 @@ class QAService:
         """
 
         metadata = generation_metadata or {}
+        diagnostics = diagnostics or {}
+        repair = diagnostics.get("repair") or {}
         logger.info(
             "ask_completed answer_id=%s paper_id=%s status=%s "
             "retrieval_ms=%s context_ms=%s generation_ms=%s validation_ms=%s "
-            "persistence_ms=%s candidates=%d context_chunks=%d attempts=%s "
-            "finish_reason=%s prompt_tokens=%s output_tokens=%s dropped_claims=%d",
+            "repair_ms=%s persistence_ms=%s candidates=%d context_chunks=%d "
+            "context_tokens=%s context_sections=%d evidence_coverage=%s "
+            "attempts=%s finish_reason=%s prompt_tokens=%s output_tokens=%s "
+            "dropped_claims=%d rejection_reasons=%s repair_attempts=%s "
+            "repair_outcome=%s repair_recovered=%s final_claims=%d",
             answer.id,
             paper.id,
             validation.verification_status,
@@ -424,14 +618,23 @@ class QAService:
             timings_ms.get("context_ms"),
             timings_ms.get("generation_ms"),
             timings_ms.get("validation_ms"),
+            timings_ms.get("repair_ms"),
             timings_ms.get("persistence_ms"),
             len(candidates),
             context_chunk_count,
+            diagnostics.get("context_token_count"),
+            len(diagnostics.get("context_sections") or []),
+            diagnostics.get("evidence_coverage"),
             metadata.get("attempts"),
             metadata.get("finish_reason"),
             metadata.get("prompt_token_count"),
             metadata.get("candidates_token_count"),
             validation.dropped_claim_count,
+            diagnostics.get("rejection_reasons"),
+            repair.get("attempts"),
+            repair.get("outcome"),
+            repair.get("recovered_claims"),
+            len(validation.claims),
         )
 
     def _upstream_error(self, exc: PipelineError) -> AppError:
@@ -638,6 +841,7 @@ class QAService:
         candidate_limit: int,
         stage_timings_ms: dict[str, int] | None = None,
         generation_metadata: dict[str, Any] | None = None,
+        diagnostics: dict[str, Any] | None = None,
     ) -> Answer:
         """Persist, mapping FK failures from a concurrent deletion to 409.
 
@@ -659,6 +863,7 @@ class QAService:
                 candidate_limit=candidate_limit,
                 stage_timings_ms=stage_timings_ms,
                 generation_metadata=generation_metadata,
+                diagnostics=diagnostics,
             )
         except IntegrityError as exc:
             self.session.rollback()
@@ -676,6 +881,7 @@ class QAService:
         candidate_limit: int,
         stage_timings_ms: dict[str, int] | None = None,
         generation_metadata: dict[str, Any] | None = None,
+        diagnostics: dict[str, Any] | None = None,
     ) -> Answer:
         query = Query(
             paper_id=paper.id,
@@ -705,6 +911,8 @@ class QAService:
             answer_json["raw_model_output"] = model_output
         if stage_timings_ms:
             answer_json["stage_timings_ms"] = dict(stage_timings_ms)
+        if diagnostics:
+            answer_json["diagnostics"] = diagnostics
         if generation_metadata:
             answer_json["generation"] = {
                 key: generation_metadata[key]

@@ -112,13 +112,22 @@ def build_services(
 
         _, session_factory = create_engine_and_session_factory(settings.database_url)
 
+    # Budget the prompt with the real tokenizer when the embedder exposes one
+    # (exact, injection-safe, no extra dependency); else keep the documented
+    # approximation.  The counter only measures text -- it never truncates.
+    token_counter = getattr(embedder, "count_input_tokens", None)
+    context_builder = (
+        TrailContextBuilder(token_counter=token_counter)
+        if callable(token_counter)
+        else TrailContextBuilder()
+    )
     return RagServices(
         ingestion=build_pipeline(settings, embedder=embedder),
         retriever=PgVectorRetriever(
             embedder=embedder,
             session_factory=session_factory,
         ),
-        context_builder=TrailContextBuilder(),
+        context_builder=context_builder,
         generator=generator or build_generator(settings),
         validator=TrailCitationValidator(),
     )

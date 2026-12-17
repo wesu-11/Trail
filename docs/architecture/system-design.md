@@ -339,7 +339,7 @@ Connections: between generation and persistence/response. It does not call the L
 
 Core behavior: see section 9 for the full rule set. In brief: strict schema, one citation per claim, chunk IDs must be retrieved, quotes must be exact normalized substrings, unsupported claims are dropped, and no answer is returned if no claim is verified.
 
-Limitation: quote matching catches fabricated IDs and quotes, not misattribution where a real quote supports a different claim. Entailment, claim coverage, contradiction detection, and regeneration are later.
+Limitation: quote matching catches fabricated IDs and quotes, not misattribution where a real quote supports a different claim. Entailment, claim coverage and contradiction detection are later; repair is bounded to one revalidated attempt.
 
 ### 3.11 Evaluation harness
 
@@ -920,7 +920,7 @@ Rules:
 10. Insufficient answer. If no claim is valid, return `verification_status = "insufficient"`, a clear message, no citations, and optionally the retrieved chunk IDs/sources for debugging. Do not fabricate an answer.
 11. Storage. Store checked citations, including unsupported ones for audit, with `support_status`. Return only verified citations. Store the validated claims and dropped-claim count in `answer_json`.
 12. Prompt injection. Retrieved text is untrusted. The schema and ID/quote checks still apply. The model has no tools and cannot cite a chunk outside the retrieved set. This reduces but does not eliminate all prompt-injection risk.
-13. No regeneration in the first version. If validation fails, return partial/insufficient. Regeneration or repair is a later improvement.
+13. Bounded repair. A partially validated answer gets at most one repair generation; every repaired claim is revalidated against the original evidence, verified claims are preserved, and only validated repaired claims are merged. No repair for provider failures, safety blocks, or abstentions.
 
 ## 10. Embedding model versioning and re-embedding
 

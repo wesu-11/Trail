@@ -137,6 +137,14 @@ class Settings(BaseSettings):
     ingestion_shutdown_grace_seconds: float = 10.0
 
     retrieval_candidate_limit: int = 10
+    # Ask context selection.  The token budget is measured with the RAG
+    # service's tokenizer against the fully rendered prompt; the defaults keep
+    # the previous 8 chunks / 6000 tokens.  One bounded repair is attempted
+    # only for a partially validated answer (some claims verified, some
+    # rejected); every repaired claim is revalidated against the same evidence.
+    ask_context_max_chunks: int = 8
+    ask_context_token_budget: int = 6000
+    answer_repair_enabled: bool = True
 
     embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
     embedding_revision: str = MINILM_EMBEDDING_REVISION
@@ -265,6 +273,10 @@ class Settings(BaseSettings):
             )
         if self.ingestion_shutdown_grace_seconds < 0:
             raise ValueError("INGESTION_SHUTDOWN_GRACE_SECONDS must not be negative.")
+        if self.ask_context_max_chunks < 1:
+            raise ValueError("ASK_CONTEXT_MAX_CHUNKS must be at least 1.")
+        if self.ask_context_token_budget < 1:
+            raise ValueError("ASK_CONTEXT_TOKEN_BUDGET must be at least 1.")
         if not math.isfinite(self.llm_timeout_seconds) or self.llm_timeout_seconds <= 0:
             raise ValueError(
                 "LLM_TIMEOUT_SECONDS must be a finite value greater than zero."

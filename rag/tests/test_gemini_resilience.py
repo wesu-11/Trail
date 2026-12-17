@@ -450,10 +450,11 @@ def test_max_tokens_finish_reason_is_permanent_truncation():
     with pytest.raises(GenerationError) as excinfo:
         provider.generate_structured("prompt", ANSWER_SCHEMA)
     assert excinfo.value.code == "output_truncated"
-    assert excinfo.value.retryable is False
+    assert excinfo.value.retryable is True
     assert excinfo.value.details["finish_reason"] == "MAX_TOKENS"
-    assert calls["count"] == 1
-    assert sleeps == []
+    assert calls["count"] == 2
+    assert len(sleeps) == 1
+    assert sleeps[0] > 0
     provider.close()
 
 

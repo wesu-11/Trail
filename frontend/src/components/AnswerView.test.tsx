@@ -145,3 +145,55 @@ describe('AnswerView', () => {
     expect(screen.getByText('Verification failed')).toBeInTheDocument()
   })
 })
+
+describe('AnswerView completeness', () => {
+  it('renders a long answer in full without clamping or truncation', () => {
+    const longAnswer =
+      'Opening sentence. ' + 'A detailed finding with numbers 0.5 and 100 epochs. '.repeat(1500) + 'FINAL-MARKER.'
+    renderAnswer({ ...verifiedAnswer, answer: longAnswer })
+
+    const element = screen.getByTestId('answer-text')
+    expect(element.textContent).toBe(longAnswer)
+    expect(element).toHaveTextContent('FINAL-MARKER.')
+  })
+
+  it('renders every verified citation even when two claims cite the same chunk', () => {
+    const first = verifiedAnswer.citations[0]
+    renderAnswer({
+      ...verifiedAnswer,
+      citations: [
+        first,
+        { ...first, quote: 'A second verified quote from the same chunk.' },
+      ],
+    })
+
+    expect(screen.getAllByTestId(/^evidence-card-/)).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /Go to source/ })).toHaveLength(2)
+    expect(screen.getByText(/A second verified quote from the same chunk\./)).toBeInTheDocument()
+  })
+
+  it('shows repair warnings in the insufficient-evidence view', () => {
+    renderAnswer({
+      ...verifiedAnswer,
+      answer: 'Not enough evidence.',
+      insufficient_evidence: true,
+      verification_status: 'insufficient',
+      citations: [],
+      warnings: ['repair_failed:provider_error'],
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent('repair attempt failed')
+  })
+
+  it('formats repair and claim-rejection warnings for partial answers', () => {
+    renderAnswer({
+      ...verifiedAnswer,
+      verification_status: 'partial',
+      warnings: ['repair_outcome:partial', 'claim_dropped:quote_not_found'],
+    })
+
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('recovered some evidence')
+    expect(status).toHaveTextContent('A claim was rejected during verification')
+  })
+})
