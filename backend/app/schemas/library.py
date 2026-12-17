@@ -6,8 +6,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PaperStatus = Literal["processing", "ready", "failed"]
+PaperStatus = Literal["queued", "processing", "ready", "failed"]
 TerminalPaperStatus = Literal["ready", "failed"]
+# Job lifecycle as exposed to clients.  ``succeeded``/``cancelled`` are
+# terminal row states; the paper status carries the user-visible outcome.
+IngestionJobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 
 
 class AddPaperRequest(BaseModel):
@@ -24,9 +27,32 @@ class AddPaperRequest(BaseModel):
         return cleaned
 
 
+class IngestionJobInfo(BaseModel):
+    """Latest ingestion job for a paper (also the job-status response)."""
+
+    job_id: uuid.UUID
+    paper_id: uuid.UUID
+    status: IngestionJobStatus
+    attempts: int = 0
+    max_attempts: int = 3
+    force: bool = False
+    enqueued_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    run_after: datetime | None = None
+    last_error_code: str | None = None
+    last_error: str | None = None
+    processing_time_ms: int | None = None
+
+
 class AddPaperResponse(BaseModel):
     paper_id: uuid.UUID
-    status: TerminalPaperStatus
+    # ``queued``/``processing`` mean the job was accepted and ingestion is
+    # running in the background (HTTP 202); poll the paper or job endpoint
+    # for the terminal ``ready``/``failed`` state.  A reused ready paper is
+    # returned synchronously with HTTP 200.
+    status: PaperStatus
+    job_id: uuid.UUID | None = None
     document_id: uuid.UUID | None = None
     chunk_count: int = 0
     references_count: int = 0
@@ -77,6 +103,9 @@ class PaperDetail(BaseModel):
     index_version: str
     processing_started_at: datetime | None = None
     added_at: datetime | None = None
+    updated_at: datetime | None = None
     document: DocumentInfo | None = None
     chunk_count: int = 0
     references: list[Any] = []
+    # Latest ingestion job for this paper, when one exists.
+    job: IngestionJobInfo | None = None

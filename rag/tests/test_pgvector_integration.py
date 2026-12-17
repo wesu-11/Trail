@@ -14,6 +14,7 @@ The database is treated as disposable: the tables are dropped afterwards.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 
 import pytest
@@ -384,9 +385,16 @@ def test_v2_paper_force_reingests_to_v4_and_retrieves_only_v4(factory, tmp_path)
             "/api/v1/library/papers",
             json={"external_id": "2401.00001", "force": True},
         )
-        assert forced.status_code == 200, forced.text
-        assert forced.json()["status"] == "ready"
-        assert forced.json()["document_id"] != str(old_document_id)
+        assert forced.status_code == 202, forced.text
+        deadline = time.monotonic() + 10
+        detail = client.get(f"/api/v1/library/papers/{paper_id}").json()
+        while (
+            detail["status"] in ("queued", "processing") and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+            detail = client.get(f"/api/v1/library/papers/{paper_id}").json()
+        assert detail["status"] == "ready", detail
+        assert detail["document"]["document_id"] != str(old_document_id)
 
         session = factory()
         try:

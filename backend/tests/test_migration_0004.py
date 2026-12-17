@@ -228,12 +228,13 @@ def test_downgrade_fails_with_per_session_duplicates_then_succeeds(migrated_engi
 
     # Restoring global (source, external_id) uniqueness cannot succeed while
     # two sessions own copies of the same paper; the transactional DDL must
-    # leave the schema at 0004.
+    # leave the schema at 0005: its downgrade succeeds, then the older 0004
+    # ownership downgrade fails on the duplicated paper rows.
     with pytest.raises(Exception):  # noqa: B017 - alembic wraps the DB error
         command.downgrade(_alembic(), "0003_schema_consistency")
     assert (
         _scalar(migrated_engine, "SELECT version_num FROM alembic_version")
-        == "0004_session_ownership"
+        == "0005_ingestion_jobs"
     )
 
     with migrated_engine.begin() as connection:

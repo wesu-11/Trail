@@ -1,11 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import { addLibraryPaperWithRetry } from './addPaper'
+import { addLibraryPaperWithRetry, waitForIngestion } from './addPaper'
 import { ApiError } from './errors'
 import type { AddPaperResponse } from './types'
+import type { IngestionJobInfo } from './types'
 
 const ready: AddPaperResponse = { paper_id: 'p1', status: 'ready', chunk_count: 3, references_count: 1 }
+const succeededJob: IngestionJobInfo = {
+  job_id: 'j1', paper_id: 'p1', status: 'succeeded', attempts: 1, max_attempts: 3, force: false,
+}
 
 describe('addLibraryPaperWithRetry', () => {
+  it('polls an accepted job until it succeeds', async () => {
+    let polls = 0
+    const result = await waitForIngestion(
+      {
+        getIngestionJob: async () => {
+          polls++
+          return {
+            ...succeededJob,
+            status: polls === 1 ? 'running' : 'succeeded',
+            processing_time_ms: 125,
+          }
+        },
+      },
+      { paper_id: 'p1', job_id: 'j1', status: 'queued' },
+      { delayMs: 0 },
+    )
+    expect(result).toMatchObject({ status: 'ready', processing_time_ms: 125 })
+    expect(polls).toBe(2)
+  })
+
+  it('returns a useful failed result from the terminal job error', async () => {
+    const result = await waitForIngestion(
+      {
+        getIngestionJob: async () => ({
+          ...succeededJob,
+          status: 'failed',
+          last_error: 'extraction_failed: Empty PDF',
+        }),
+      },
+      { paper_id: 'p1', job_id: 'j1', status: 'processing' },
+      { delayMs: 0 },
+    )
+    expect(result).toMatchObject({ status: 'failed', error: 'extraction_failed: Empty PDF' })
+  })
+
   it('returns the first successful response without retrying', async () => {
     let calls = 0
     const api = {
@@ -13,6 +52,7 @@ describe('addLibraryPaperWithRetry', () => {
         calls++
         return ready
       },
+      getIngestionJob: async () => succeededJob,
     }
 
     const result = await addLibraryPaperWithRetry(api, '1706.03762', { delayMs: 0 })
@@ -31,6 +71,7 @@ describe('addLibraryPaperWithRetry', () => {
         }
         return ready
       },
+      getIngestionJob: async () => succeededJob,
     }
 
     const conflicts: number[] = []
@@ -52,6 +93,7 @@ describe('addLibraryPaperWithRetry', () => {
         calls++
         throw new ApiError(502, 'arxiv_unavailable', 'arXiv is down')
       },
+      getIngestionJob: async () => succeededJob,
     }
 
     await expect(addLibraryPaperWithRetry(api, 'x', { delayMs: 0 })).rejects.toMatchObject({
@@ -67,6 +109,7 @@ describe('addLibraryPaperWithRetry', () => {
         calls++
         throw new ApiError(409, 'paper_processing', 'processing')
       },
+      getIngestionJob: async () => succeededJob,
     }
 
     await expect(

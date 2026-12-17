@@ -69,9 +69,19 @@ def _run_warm_up(embedder) -> None:
     logger.info("Embedding model warm-up finished in %.2fs", elapsed)
 
 
-def _lifespan(services: AppServices, engine, session_factory=None, settings=None):
+def _lifespan(
+    services: AppServices, engine, session_factory=None, settings=None, worker=None
+):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Start the ingestion worker before the session sweep: its startup
+        # pass reaps expired leases and fails orphan papers, and the sweep
+        # then treats queued/running jobs as active ingestion.
+        if worker is not None:
+            try:
+                worker.start()
+            except Exception:  # noqa: BLE001 - jobs stay durable; poll loop retries
+                logger.exception("Ingestion worker failed to start")
         if session_factory is not None:
             try:
                 from app.services.session_service import cleanup_expired_sessions
@@ -105,6 +115,14 @@ def _lifespan(services: AppServices, engine, session_factory=None, settings=None
         try:
             yield
         finally:
+            # Drain/requeue in-flight ingestion before releasing the model:
+            # the worker shares the process embedder, and its leases must be
+            # returned to the queue rather than failed by shutdown.
+            if worker is not None:
+                try:
+                    worker.stop()
+                except Exception:  # noqa: BLE001 - shutdown must continue
+                    logger.exception("Failed to stop the ingestion worker")
             # Close pooled HTTP clients and release the engine's connections.
             close = getattr(services.discovery, "close", None)
             if callable(close):
@@ -180,16 +198,27 @@ def create_app(
             settings.database_url
         )
 
+    # One process-wide ingestion worker per engine (shared with direct
+    # LibraryService calls).  Created here but started by the lifespan;
+    # enqueue also wakes it lazily for embedders that never run lifespan
+    # (e.g. a bare TestClient).
+    from app.services.ingestion_worker import get_or_create_worker
+
+    ingestion_worker = get_or_create_worker(session_factory, services, settings)
+
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description="Trail research intelligence backend API.",
-        lifespan=_lifespan(services, engine, session_factory, settings),
+        lifespan=_lifespan(
+            services, engine, session_factory, settings, worker=ingestion_worker
+        ),
     )
     app.state.settings = settings
     app.state.services = services
     app.state.session_factory = session_factory
     app.state.engine = engine
+    app.state.ingestion_worker = ingestion_worker
 
     # Session middleware is added first so CORS (added next) wraps it:
     # preflight requests never create sessions, while credentialed actual
@@ -213,6 +242,7 @@ def create_app(
         health.router,
         discovery.router,
         library.router,
+        library.jobs_router,
         search.router,
         ask.router,
         answers.router,

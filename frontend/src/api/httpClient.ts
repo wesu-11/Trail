@@ -126,6 +126,14 @@ export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
       })
     },
 
+    getIngestionJob: (jobId: string, signal?: AbortSignal) =>
+      request(`/api/v1/library/jobs/${encodeURIComponent(jobId)}`, { signal }),
+
+    retryLibraryPaper: (paperId: string) =>
+      request(`/api/v1/library/papers/${encodeURIComponent(paperId)}/retry`, {
+        method: 'POST',
+      }),
+
     listLibrary: (params: PageParams = {}) =>
       request(
         `${API_PREFIX}/library/papers${buildQuery({ limit: params.limit, offset: params.offset })}`,

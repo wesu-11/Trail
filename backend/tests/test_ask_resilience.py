@@ -11,6 +11,7 @@ from app.interfaces import (
     ValidationResult,
 )
 from app.models import Answer, Chunk, Citation, Paper
+from tests.conftest import wait_for_paper
 from tests.fakes import sample_paper
 
 ASK = {"question": "What dropout rate was used?"}
@@ -37,9 +38,10 @@ def test_answer_is_stale_after_content_changing_reprocessing(
     reprocessed = client.post(
         "/api/v1/library/papers", json={"external_id": "2401.00001"}
     )
-    assert reprocessed.status_code == 200
-    assert reprocessed.json()["status"] == "ready"
-    assert reprocessed.json()["document_id"] != ready_paper["document_id"]
+    assert reprocessed.status_code == 202
+    settled = wait_for_paper(client, reprocessed.json()["paper_id"])
+    assert settled["status"] == "ready"
+    assert settled["document"]["document_id"] != ready_paper["document_id"]
     assert len(bundle.ingestion.calls) == 2
 
     stored = client.get(f"/api/v1/answers/{created['answer_id']}")
@@ -94,8 +96,9 @@ def test_citations_from_another_paper_are_dropped(
 ):
     bundle.discovery.papers.append(sample_paper("2401.00002"))
     second = client.post("/api/v1/library/papers", json={"external_id": "2401.00002"})
-    assert second.status_code == 200
+    assert second.status_code == 202
     second_id = second.json()["paper_id"]
+    assert wait_for_paper(client, second_id)["status"] == "ready"
 
     first_chunk = db_session.scalar(
         select(Chunk).where(Chunk.paper_id == uuid.UUID(ready_paper["paper_id"]))

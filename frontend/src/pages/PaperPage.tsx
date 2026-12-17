@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { addLibraryPaperWithRetry } from '../api/addPaper'
+import { waitForIngestion } from '../api/addPaper'
 import { useApi } from '../api/context'
 import type { PaperDetail } from '../api/types'
 import { normalizeAuthors } from '../lib/authors'
@@ -60,11 +60,22 @@ export function PaperPage() {
   const [tab, setTab] = useState<Tab>('overview')
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<unknown>(null)
+  const retryController = useRef<AbortController | null>(null)
+  const mounted = useRef(true)
+
+  useEffect(() => () => {
+    mounted.current = false
+    retryController.current?.abort()
+  }, [])
 
   const paperQuery = useQuery({
     queryKey: ['paper', paperId],
     enabled: Boolean(paperId),
     queryFn: () => api.getPaper(paperId as string),
+    refetchInterval: (query) =>
+      query.state.data?.status === 'queued' || query.state.data?.status === 'processing'
+        ? 1500
+        : false,
   })
 
   if (paperQuery.isPending) {
@@ -92,18 +103,23 @@ export function PaperPage() {
 
   async function handleRetry() {
     if (!paper?.external_id) return
+    retryController.current?.abort()
+    const controller = new AbortController()
+    retryController.current = controller
     setRetrying(true)
     setRetryError(null)
     try {
-      await addLibraryPaperWithRetry(api, paper.external_id, { attempts: 3, delayMs: 1500 })
+      const accepted = await api.retryLibraryPaper(paper.paper_id)
+      await waitForIngestion(api, accepted, { signal: controller.signal })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['paper', paperId] }),
         queryClient.invalidateQueries({ queryKey: ['library'] }),
       ])
     } catch (error) {
+      if (!mounted.current || controller.signal.aborted) return
       setRetryError(error)
     } finally {
-      setRetrying(false)
+      if (mounted.current) setRetrying(false)
     }
   }
 
@@ -145,13 +161,13 @@ export function PaperPage() {
         </div>
       </div>
 
-      {paper.status === 'processing' && (
+      {(paper.status === 'queued' || paper.status === 'processing') && (
         <div
           className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500/50 bg-amber-950/15 px-4 py-2.5 text-[15px] text-amber-200/80"
           role="status"
         >
           <Spinner className="h-3.5 w-3.5 text-amber-300/80" />
-          This paper is still processing.
+          {paper.status === 'queued' ? 'This paper is queued for processing.' : 'This paper is still processing.'}
           <button
             type="button"
             className="ml-auto text-[13px] text-amber-300/80 underline-offset-4 hover:text-amber-200 hover:underline"

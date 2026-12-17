@@ -70,13 +70,15 @@ export interface DiscoveryResponse {
 
 export interface AddPaperRequest {
   external_id: string
+  force?: boolean
 }
 
-export type AddPaperStatus = 'ready' | 'failed'
+export type AddPaperStatus = 'queued' | 'processing' | 'ready' | 'failed'
 
 export interface AddPaperResponse {
-  /** Required. Internal UUID created when the paper record is created. */
+  /** Internal UUID created when the paper record is created. */
   paper_id: string
+  job_id?: string | null
   /** Required. Final status after the synchronous processing request. */
   status: AddPaperStatus
   document_id?: string | null
@@ -92,7 +94,25 @@ export interface AddPaperResponse {
 // GET /api/v1/library/papers
 // ---------------------------------------------------------------------------
 
-export type PaperStatus = 'processing' | 'ready' | 'failed'
+export type PaperStatus = 'queued' | 'processing' | 'ready' | 'failed'
+
+export type IngestionJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+
+export interface IngestionJobInfo {
+  job_id: string
+  paper_id: string
+  status: IngestionJobStatus
+  attempts?: number
+  max_attempts?: number
+  force?: boolean
+  enqueued_at?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+  run_after?: string | null
+  last_error_code?: string | null
+  last_error?: string | null
+  processing_time_ms?: number | null
+}
 
 export interface PageParams {
   /** Optional integer. Defaults/maxima are documented per endpoint. */
@@ -168,8 +188,10 @@ export interface PaperDetail {
   error?: string | null
   processing_started_at?: string | null
   added_at?: string | null
+  updated_at?: string | null
   // Document info
   document?: DocumentInfo | null
+  job?: IngestionJobInfo | null
   // Counts and references
   chunk_count?: number
   references?: Reference[]

@@ -242,6 +242,11 @@ def test_cors_origins_parsing(raw: str, expected: list[str]) -> None:
     assert Settings(cors_origins=raw).cors_origins == expected
 
 
+def test_ingestion_concurrency_is_restricted_to_one_thread() -> None:
+    with pytest.raises(ValueError, match="INGESTION_CONCURRENCY must be 1"):
+        Settings(ingestion_concurrency=2)
+
+
 def test_root_env_example_lists_only_supported_variables() -> None:
     text = (_REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     assigned = set(re.findall(r"^([A-Z][A-Z0-9_]*)\s*=", text, flags=re.MULTILINE))

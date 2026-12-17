@@ -6,6 +6,7 @@ import type {
   DiscoveryParams,
   DiscoveryResponse,
   HealthResponse,
+  IngestionJobInfo,
   LibraryResponse,
   PageParams,
   PaperDetail,
@@ -23,8 +24,12 @@ export interface TrailApi {
   health(): Promise<HealthResponse>
   /** GET /api/v1/discovery/papers?q=&limit=&offset= */
   discovery(params: DiscoveryParams): Promise<DiscoveryResponse>
-  /** POST /api/v1/library/papers — synchronous, may take several seconds. */
+  /** POST /api/v1/library/papers — accepts durable background ingestion. */
   addLibraryPaper(externalId: string): Promise<AddPaperResponse>
+  /** GET /api/v1/library/jobs/{job_id} */
+  getIngestionJob(jobId: string, signal?: AbortSignal): Promise<IngestionJobInfo>
+  /** POST /api/v1/library/papers/{paper_id}/retry */
+  retryLibraryPaper(paperId: string): Promise<AddPaperResponse>
   /** GET /api/v1/library/papers?limit=&offset= */
   listLibrary(params?: PageParams): Promise<LibraryResponse>
   /** GET /api/v1/library/papers/{paper_id} */

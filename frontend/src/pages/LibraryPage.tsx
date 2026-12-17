@@ -20,6 +20,10 @@ export function LibraryPage() {
   const library = useQuery({
     queryKey: ['library'],
     queryFn: () => api.listLibrary({ limit: 100 }),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === 'queued' || item.status === 'processing')
+        ? 1500
+        : false,
   })
 
   if (library.isPending) return <LibrarySkeleton />
@@ -76,7 +80,9 @@ export function LibraryPage() {
                     {item.status === 'failed' && (
                       <span className="text-red-400/80">Processing failed — open to retry</span>
                     )}
-                    {item.status === 'processing' && <span>Processing in progress…</span>}
+                    {(item.status === 'queued' || item.status === 'processing') && (
+                      <span>{item.status === 'queued' ? 'Waiting to process…' : 'Processing in progress…'}</span>
+                    )}
                     {item.added_at && <span>Added {formatDate(item.added_at)}</span>}
                   </p>
                 </Link>

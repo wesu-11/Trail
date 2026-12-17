@@ -25,48 +25,69 @@ from app.services.library_service import (
 from tests.fakes import FakeIngestion
 
 
-def test_timeout_terminates_uncooperative_worker_and_allows_retry(
+def test_timeout_error_retries_then_fails_and_allows_retry(
     client, bundle, settings, db_session
 ):
-    settings.ingestion_deadline_seconds = 1.0
-    bundle.ingestion.delay = 30
-    bundle.ingestion.honor_cancel = False
+    # The real pipeline raises ingestion_timeout at its deadline checks;
+    # the worker treats it as retryable and exhausts the attempt budget
+    # before the paper settles as failed.
+    from tests.conftest import wait_for_paper
 
-    started = time.monotonic()
+    bundle.ingestion.error = IngestionError(
+        "Ingestion deadline exceeded.", code="ingestion_timeout", retryable=True
+    )
+
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    elapsed = time.monotonic() - started
-    assert response.status_code == 504, response.text
-    assert elapsed < 5
-    error = response.json()["error"]
-    assert error["code"] == "ingestion_timeout"
-    paper_id = uuid.UUID(error["details"]["paper_id"])
+    assert response.status_code == 202, response.text
+    paper_id = response.json()["paper_id"]
+
+    settled = wait_for_paper(client, paper_id)
+    assert settled["status"] == "failed"
+    assert settled["error"].startswith("ingestion_timeout:")
+    assert settled["job"]["attempts"] == settings.ingestion_max_attempts
+    assert settled["job"]["status"] == "failed"
+    assert len(bundle.ingestion.calls) == settings.ingestion_max_attempts
 
     db_session.expire_all()
-    stored = db_session.get(Paper, paper_id)
+    stored = db_session.get(Paper, uuid.UUID(paper_id))
     assert stored.status == "failed"
-    assert stored.error.startswith("ingestion_timeout:")
-    assert not INGESTION_REGISTRY.is_active(paper_id)
 
-    bundle.ingestion.delay = 0
+    bundle.ingestion.error = None
     retried = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert retried.status_code == 200
-    assert retried.json()["status"] == "ready"
-    assert len(bundle.ingestion.calls) == 2
+    assert retried.status_code == 202
+    assert wait_for_paper(client, paper_id)["status"] == "ready"
+    assert len(bundle.ingestion.calls) == settings.ingestion_max_attempts + 1
 
 
-def test_timeout_requests_cooperative_cancellation(
-    client, bundle, settings, db_session
+def test_shutdown_requests_cooperative_cancellation_and_requeues(
+    app, client, bundle, settings, db_session
 ):
-    settings.ingestion_deadline_seconds = 1.0
-    settings.ingestion_cancel_grace_seconds = 2.0
+    # Worker shutdown sets the job cancel event; a cooperative pipeline
+    # aborts and the lease is requeued (not failed), ready for restart.
+    from tests.conftest import wait_for_paper
+
     bundle.ingestion.delay = 30
+    bundle.ingestion.honor_cancel = True
 
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 504, response.text
-    paper_id = uuid.UUID(response.json()["error"]["details"]["paper_id"])
+    assert response.status_code == 202, response.text
+    paper_id = response.json()["paper_id"]
+    assert bundle.ingestion.started.wait(10)
 
-    assert bundle.ingestion.finished.wait(2)
-    assert not INGESTION_REGISTRY.is_active(paper_id)
+    app.state.ingestion_worker.stop(grace_seconds=5)
+    assert bundle.ingestion.finished.wait(5)
+
+    db_session.expire_all()
+    stored = db_session.get(Paper, uuid.UUID(paper_id))
+    assert stored.status == "queued"
+    job = client.get(f"/api/v1/library/papers/{paper_id}/job").json()
+    assert job["status"] == "queued"
+    assert job["attempts"] == 1
+
+    # A restarted worker completes the requeued job.
+    bundle.ingestion.delay = 0
+    app.state.ingestion_worker.start()
+    assert wait_for_paper(client, paper_id)["status"] == "ready"
 
 
 def test_worker_context_prefers_forkserver_on_linux():
@@ -88,38 +109,27 @@ def test_registry_allows_only_one_ingestion_at_a_time():
     INGESTION_REGISTRY.end(second)
 
 
-def test_second_paper_ingestion_rejected_while_worker_runs(
-    app, client, bundle, settings
-):
+def test_second_paper_queues_while_first_is_processing(app, client, bundle, settings):
+    # With a durable queue the second paper is accepted (202 queued)
+    # instead of rejected; single-concurrency processing orders them.
+    from tests.conftest import wait_for_paper
     from tests.fakes import sample_paper
 
     bundle.discovery.papers.append(sample_paper("2401.00002"))
-    settings.ingestion_deadline_seconds = 1.5
-    bundle.ingestion.delay = 30
+    bundle.ingestion.delay = 1.5
 
-    outcome: dict = {}
+    first = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert first.status_code == 202, first.text
+    assert bundle.ingestion.started.wait(10)
 
-    def ingest_first() -> None:
-        outcome["response"] = client.post(
-            "/api/v1/library/papers", json={"external_id": "2401.00001"}
-        )
+    second = client.post("/api/v1/library/papers", json={"external_id": "2401.00002"})
+    assert second.status_code == 202, second.text
+    assert second.json()["status"] == "queued"
+    assert second.json()["job_id"] != first.json()["job_id"]
 
-    worker = threading.Thread(target=ingest_first, daemon=True)
-    worker.start()
-    try:
-        assert bundle.ingestion.started.wait(10)
-        rejected = TestClient(app).post(
-            "/api/v1/library/papers", json={"external_id": "2401.00002"}
-        )
-        assert rejected.status_code == 409, rejected.text
-        assert (
-            rejected.json()["error"]["details"]["reason"]
-            == "ingestion_worker_still_running"
-        )
-    finally:
-        bundle.ingestion.delay = 0
-        worker.join(timeout=15)
-    assert outcome["response"].status_code == 504
+    assert wait_for_paper(client, first.json()["paper_id"])["status"] == "ready"
+    assert wait_for_paper(client, second.json()["paper_id"])["status"] == "ready"
+    assert len(bundle.ingestion.calls) == 2
 
 
 def test_registry_is_held_until_worker_process_exits():
@@ -267,73 +277,68 @@ def test_worker_timeout_reports_deadline_and_cleans_up(tmp_path, mp_manager):
     assert excinfo.value.elapsed_seconds >= 0.5
 
 
-def test_worker_hard_exit_returns_500_with_exit_code(client, bundle, db_session):
-    bundle.ingestion.exit_code = 7
-
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-
-    assert response.status_code == 500, response.text
-    error = response.json()["error"]
-    assert error["code"] == "internal_error"
-    assert error["details"]["worker_exit_code"] == 7
-    paper = db_session.query(Paper).one()
-    assert paper.status == "failed"
-
-
-def test_worker_killed_by_signal_returns_500_and_allows_retry(
-    client, bundle, db_session
+def test_worker_crash_exception_sanitized_after_retries(
+    client, bundle, db_session, settings
 ):
-    bundle.ingestion.kill_signal = signal.SIGKILL
+    # In-process replacement for the old hard-exit/signal subprocess tests
+    # (a real os._exit/SIGKILL would now kill the API process itself; the
+    # subprocess helper keeps its own direct tests above).  A crash-shaped
+    # failure is retryable, sanitized, and exhausts attempts -> failed.
+    from tests.conftest import wait_for_paper
+
+    bundle.ingestion.error = IngestionWorkerCrashed(
+        "worker exploded",
+        details={"stage": "receive", "cause": "EOFError", "worker_exit_code": 7},
+    )
 
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 202, response.text
+    settled = wait_for_paper(client, response.json()["paper_id"])
+    assert settled["status"] == "failed"
+    assert settled["error"].startswith("internal_error:")
+    assert "worker exploded" not in settled["error"]
+    assert settled["job"]["attempts"] == settings.ingestion_max_attempts
 
-    assert response.status_code == 500, response.text
-    error = response.json()["error"]
-    assert error["code"] == "internal_error"
-    assert error["details"]["worker_signal"] == "SIGKILL"
-    assert error["details"]["worker_exit_code"] == -signal.SIGKILL
-    assert error["details"]["worker_terminated_by_signal"] is True
+    db_session.expire_all()
     paper = db_session.query(Paper).one()
     assert paper.status == "failed"
     assert not INGESTION_REGISTRY.is_active(paper.id)
 
-    # The registry entry was released with the dead worker: retry succeeds.
-    bundle.ingestion.kill_signal = None
+    bundle.ingestion.error = None
     retried = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert retried.status_code == 200, retried.text
-    assert retried.json()["status"] == "ready"
+    assert retried.status_code == 202, retried.text
+    assert wait_for_paper(client, paper.id)["status"] == "ready"
 
 
-def test_unpicklable_worker_exception_returns_500_with_type(client, bundle):
-    bundle.ingestion.error = RuntimeError("child exploded")
-    bundle.ingestion.unpicklable_error = True
+def test_unexpected_ingestion_error_sanitized(client, bundle, db_session):
+    from tests.conftest import wait_for_paper
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-
-    assert response.status_code == 500, response.text
-    error = response.json()["error"]
-    assert error["code"] == "internal_error"
-    assert error["details"]["worker_exception_type"] == "RuntimeError"
-
-
-def test_unexpected_ingestion_error_returns_500(client, bundle, db_session):
     bundle.ingestion.error = RuntimeError("boom")
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 500
-    assert response.json()["error"]["code"] == "internal_error"
+    assert response.status_code == 202
+    settled = wait_for_paper(client, response.json()["paper_id"])
+    assert settled["status"] == "failed"
+    assert settled["error"].startswith("internal_error:")
+    assert "boom" not in settled["error"]
 
+    db_session.expire_all()
     paper = db_session.query(Paper).one()
     assert paper.status == "failed"
     assert paper.error.startswith("internal_error:")
 
 
-def test_pipeline_timeout_code_returns_504(client, bundle):
+def test_pipeline_timeout_code_marks_job_failed(client, bundle):
+    from tests.conftest import wait_for_paper
+
     bundle.ingestion.error = IngestionError(
         "embedding service timed out", code="embedding_timeout"
     )
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 504
-    assert response.json()["error"]["code"] == "embedding_timeout"
+    assert response.status_code == 202
+    settled = wait_for_paper(client, response.json()["paper_id"])
+    assert settled["status"] == "failed"
+    assert settled["job"]["last_error_code"] == "embedding_timeout"
+    assert settled["error"].startswith("embedding_timeout:")
 
 
 def test_missing_rag_services_returns_503_and_marks_failed(settings, bundle, db):
@@ -350,8 +355,12 @@ def test_missing_rag_services_returns_503_and_marks_failed(settings, bundle, db)
         response = client.post(
             "/api/v1/library/papers", json={"external_id": "2401.00001"}
         )
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "service_unavailable"
+        assert response.status_code == 202, response.text
+        from tests.conftest import wait_for_paper
+
+        settled = wait_for_paper(client, response.json()["paper_id"])
+        assert settled["status"] == "failed"
+        assert settled["error"].startswith("service_unavailable:")
 
     session = factory()
     try:

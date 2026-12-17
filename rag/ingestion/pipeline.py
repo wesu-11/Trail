@@ -14,6 +14,7 @@ is sent to the embedder.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -36,8 +37,14 @@ from rag.ingestion.structure import build_structured_document
 from rag.ingestion.tokens import TokenCounter, estimate_tokens
 from rag.ingestion.types import ChunkSpan, RawExtraction, StructuredDocument
 
+logger = logging.getLogger("trail.ingestion")
+
 _UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _PAGE_FAILURE_SUFFIX = "_extraction_failed"
+
+
+def _stage_ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
 
 
 def _safe_pdf_name(external_id: str) -> str:
@@ -99,21 +106,46 @@ class TrailIngestionPipeline:
         check()
         self._check_normalization_version()
         self._check_embedding_limits()
+        stage_started = time.perf_counter()
         pdf_url, title = self._resolve_source(request, check)
         destination = Path(request.data_dir) / _safe_pdf_name(request.external_id)
         downloaded = self.downloader.download(pdf_url, destination, check=check)
+        logger.info(
+            "ingestion stage paper_id=%s stage=download ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         check()
 
+        stage_started = time.perf_counter()
         extraction = self.extractor.extract(
             downloaded.path, max_pages=self.config.max_pages
         )
+        logger.info(
+            "ingestion stage paper_id=%s stage=extract ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         self._check_partial_extraction(extraction)
         check()
+        stage_started = time.perf_counter()
         document = build_structured_document(extraction, self.config)
         self._check_text(document)
+        logger.info(
+            "ingestion stage paper_id=%s stage=structure ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         check()
 
+        stage_started = time.perf_counter()
         chunks = self.chunker.chunk(document, title=title)
+        logger.info(
+            "ingestion stage paper_id=%s stage=chunk ms=%s chunks=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+            len(chunks),
+        )
         if not chunks:
             raise IngestionError(
                 "No chunkable text found in PDF.",
@@ -122,7 +154,14 @@ class TrailIngestionPipeline:
             )
         check()
 
+        stage_started = time.perf_counter()
         vectors = self._embed(chunks, title, check)
+        logger.info(
+            "ingestion stage paper_id=%s stage=embed ms=%s chunks=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+            len(chunks),
+        )
         check()
 
         drafts = [

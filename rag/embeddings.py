@@ -8,23 +8,19 @@ stored chunk vectors.
 
 Design notes
 ------------
-* The heavy ``SentenceTransformer`` is loaded lazily.  Importing this module,
-  constructing the embedder, or pickling it into an ingestion worker never
-  imports torch or downloads a model.
+* The heavy ``SentenceTransformer`` is loaded lazily. Importing this module or
+  constructing the embedder never imports torch or downloads a model.
 * Embedding inputs are never silently truncated.  Every input is tokenized with
   the model's own tokenizer (without truncation) and rejected when it exceeds the
   model's maximum sequence length.
 * Vectors are L2-normalized so pgvector's cosine operators rank correctly.  The
   norm is verified after encoding and re-normalized defensively if the model
   rounding drifted.
-* The embedder is picklable: the loaded model is dropped from the pickled state
-  and lazily reloaded in the child process.  This is required because ingestion
-  runs in a ``forkserver``/``spawn`` worker.
 * Loaded models are cached process-locally and shared between embedder
   instances with the same configuration, behind a lock so concurrent first
-  use loads exactly once.  The cache never crosses process boundaries: a
-  worker child (fresh interpreter) loads its own copy, so on a 1 GB host the
-  peak while a loaded parent search-serves is parent + one worker copy.
+  use loads exactly once. The API and its in-process ingestion worker share
+  the same embedder object. A separately launched process has its own cache
+  and loads a separate model copy.
 * Model weights are cached on disk under ``cache_dir`` (derived from the
   persistent data directory by ``from_settings``) so deploys do not
   re-download them; this is separate from the in-memory reuse above.

@@ -31,11 +31,22 @@ def clear_settings_cache() -> Iterator[None]:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
+    # File-backed SQLite (not the shared-connection :memory: pool): the
+    # ingestion worker runs on its own thread, and a single shared DBAPI
+    # connection interleaves request/worker transactions unreliably.  A
+    # per-test file also gives each pooled connection its own SQLite
+    # connection, like PostgreSQL.
     return Settings(
-        database_url="sqlite://",
+        database_url=f"sqlite:///{tmp_path / 'trail-test.db'}",
         data_dir=str(tmp_path),
         rag_services_factory="",
         arxiv_base_url="http://arxiv.test/api/query",
+        # Fast queue turnaround for tests; production defaults stay sane.
+        ingestion_poll_interval_seconds=0.02,
+        ingestion_retry_backoff_seconds=0.01,
+        ingestion_retry_max_backoff_seconds=0.05,
+        ingestion_reaper_interval_seconds=0.1,
+        ingestion_shutdown_grace_seconds=1.0,
     )
 
 
@@ -50,6 +61,43 @@ def reset_ingestion_registry():
     INGESTION_REGISTRY.clear()
     yield
     INGESTION_REGISTRY.clear()
+    # Workers are process-wide per engine; stop any lazy-started ones so
+    # polling threads from a finished test cannot touch its (dropped) DB.
+    from app.services.ingestion_worker import stop_all_workers
+
+    stop_all_workers(grace_seconds=0.2)
+
+
+def wait_for_paper(client, paper_id, timeout: float = 15.0) -> dict:
+    """Poll paper detail until its ingestion settles; return the detail."""
+
+    import time
+
+    deadline = time.monotonic() + timeout
+    last: dict = {}
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/v1/library/papers/{paper_id}")
+        assert response.status_code == 200, response.text
+        last = response.json()
+        if last["status"] in ("ready", "failed"):
+            return last
+        time.sleep(0.02)
+    raise AssertionError(f"paper {paper_id} did not settle: {last.get('status')}")
+
+
+def add_and_wait(client, external_id: str = "2401.00001", **kwargs) -> dict:
+    """POST a paper (202) and poll until ready/failed; detail-shaped dict."""
+
+    payload = {"external_id": external_id}
+    payload.update(kwargs)
+    response = client.post("/api/v1/library/papers", json=payload)
+    assert response.status_code in (200, 202), response.text
+    body = response.json()
+    if body["status"] in ("ready", "failed") and response.status_code == 200:
+        return body
+    detail = wait_for_paper(client, body["paper_id"])
+    detail.setdefault("job_id", body.get("job_id"))
+    return detail
 
 
 @pytest.fixture
@@ -130,8 +178,17 @@ def db_session(db):
 @pytest.fixture
 def ready_paper(client, bundle, db_session):
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200, response.text
-    data = response.json()
+    assert response.status_code in (200, 202), response.text
+    posted = response.json()
+    detail = wait_for_paper(client, posted["paper_id"])
+    assert detail["status"] == "ready", detail
+    data = {
+        "paper_id": detail["paper_id"],
+        "status": detail["status"],
+        "document_id": (detail.get("document") or {}).get("document_id"),
+        "chunk_count": detail.get("chunk_count", 0),
+        "job_id": posted.get("job_id"),
+    }
     paper_id = uuid.UUID(data["paper_id"])
     chunk = db_session.scalar(
         select(Chunk)

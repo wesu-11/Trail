@@ -117,6 +117,24 @@ class Settings(BaseSettings):
     ingestion_kill_grace_seconds: float = 1.0
     processing_stale_seconds: float = 600.0
 
+    # Durable PostgreSQL job queue + in-process ingestion worker.  The worker
+    # shares the already-loaded embedding model with Search/Ask (no second
+    # torch copy), so concurrency stays at 1 on a ~1 GB host: extra workers
+    # only double extraction buffers while contending for the same CPU and
+    # inference semaphore.  ``ingestion_worker_enabled=false`` leaves jobs
+    # queued (used by tests that drive the worker manually).
+    ingestion_worker_enabled: bool = True
+    ingestion_concurrency: int = 1
+    ingestion_poll_interval_seconds: float = 1.0
+    # A running job's lease must outlive the ingestion deadline plus slack
+    # for extraction stages that cannot be cancelled mid-flight.
+    ingestion_lease_seconds: float = 300.0
+    ingestion_max_attempts: int = 3
+    ingestion_retry_backoff_seconds: float = 30.0
+    ingestion_retry_max_backoff_seconds: float = 600.0
+    ingestion_reaper_interval_seconds: float = 30.0
+    ingestion_shutdown_grace_seconds: float = 10.0
+
     retrieval_candidate_limit: int = 10
 
     embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
@@ -213,6 +231,31 @@ class Settings(BaseSettings):
             raise ValueError("SESSION_CLEANUP_BATCH_SIZE must be at least 1.")
         if self.session_cleanup_interval_seconds < 0:
             raise ValueError("SESSION_CLEANUP_INTERVAL_SECONDS must not be negative.")
+        if self.ingestion_concurrency != 1:
+            raise ValueError(
+                "INGESTION_CONCURRENCY must be 1; the in-process worker shares "
+                "the API process embedding model and extraction memory."
+            )
+        if self.ingestion_poll_interval_seconds <= 0:
+            raise ValueError(
+                "INGESTION_POLL_INTERVAL_SECONDS must be greater than zero."
+            )
+        if self.ingestion_lease_seconds <= 0:
+            raise ValueError("INGESTION_LEASE_SECONDS must be greater than zero.")
+        if self.ingestion_max_attempts < 1:
+            raise ValueError("INGESTION_MAX_ATTEMPTS must be at least 1.")
+        if self.ingestion_retry_backoff_seconds < 0:
+            raise ValueError("INGESTION_RETRY_BACKOFF_SECONDS must not be negative.")
+        if self.ingestion_retry_max_backoff_seconds < 0:
+            raise ValueError(
+                "INGESTION_RETRY_MAX_BACKOFF_SECONDS must not be negative."
+            )
+        if self.ingestion_reaper_interval_seconds <= 0:
+            raise ValueError(
+                "INGESTION_REAPER_INTERVAL_SECONDS must be greater than zero."
+            )
+        if self.ingestion_shutdown_grace_seconds < 0:
+            raise ValueError("INGESTION_SHUTDOWN_GRACE_SECONDS must not be negative.")
         # Browsers reject SameSite=None cookies without Secure; an explicit
         # secure=false + samesite=none is a configuration error, not a
         # silently-different runtime behavior. (samesite=none with secure

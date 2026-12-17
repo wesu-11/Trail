@@ -5,29 +5,56 @@ export const backendSchemas = {
   "AddPaperRequest": {
     "properties": {
       "external_id": {
+        "type": "string",
         "minLength": 1,
-        "title": "External Id",
-        "type": "string"
+        "title": "External Id"
+      },
+      "force": {
+        "type": "boolean",
+        "title": "Force",
+        "default": false
       }
     },
+    "type": "object",
     "required": [
       "external_id"
     ],
-    "title": "AddPaperRequest",
-    "type": "object"
+    "title": "AddPaperRequest"
   },
   "AddPaperResponse": {
     "properties": {
-      "chunk_count": {
-        "default": 0,
-        "title": "Chunk Count",
-        "type": "integer"
+      "paper_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Paper Id"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "processing",
+          "ready",
+          "failed"
+        ],
+        "title": "Status"
+      },
+      "job_id": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Job Id"
       },
       "document_id": {
         "anyOf": [
           {
-            "format": "uuid",
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           {
             "type": "null"
@@ -35,21 +62,15 @@ export const backendSchemas = {
         ],
         "title": "Document Id"
       },
-      "error": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Error"
+      "chunk_count": {
+        "type": "integer",
+        "title": "Chunk Count",
+        "default": 0
       },
-      "paper_id": {
-        "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
+      "references_count": {
+        "type": "integer",
+        "title": "References Count",
+        "default": 0
       },
       "processing_time_ms": {
         "anyOf": [
@@ -62,10 +83,16 @@ export const backendSchemas = {
         ],
         "title": "Processing Time Ms"
       },
-      "references_count": {
-        "default": 0,
-        "title": "References Count",
-        "type": "integer"
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Error"
       },
       "reused": {
         "anyOf": [
@@ -77,82 +104,30 @@ export const backendSchemas = {
           }
         ],
         "title": "Reused"
-      },
-      "status": {
-        "enum": [
-          "ready",
-          "failed"
-        ],
-        "title": "Status",
-        "type": "string"
       }
     },
+    "type": "object",
     "required": [
       "paper_id",
       "status"
     ],
-    "title": "AddPaperResponse",
-    "type": "object"
+    "title": "AddPaperResponse"
   },
   "AskCitation": {
     "properties": {
-      "char_end": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Char End"
-      },
-      "char_start": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Char Start"
-      },
       "chunk_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Chunk Id",
-        "type": "string"
-      },
-      "page_end": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Page End"
-      },
-      "page_start": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Page Start"
+        "title": "Chunk Id"
       },
       "paper_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
+        "title": "Paper Id"
       },
-      "quote": {
-        "title": "Quote",
-        "type": "string"
+      "title": {
+        "type": "string",
+        "title": "Title"
       },
       "section_path": {
         "anyOf": [
@@ -165,19 +140,64 @@ export const backendSchemas = {
         ],
         "title": "Section Path"
       },
+      "page_start": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Page Start"
+      },
+      "page_end": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Page End"
+      },
+      "char_start": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char Start"
+      },
+      "char_end": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char End"
+      },
+      "quote": {
+        "type": "string",
+        "title": "Quote"
+      },
       "support_status": {
+        "type": "string",
         "enum": [
           "verified",
           "unsupported"
         ],
-        "title": "Support Status",
-        "type": "string"
-      },
-      "title": {
-        "title": "Title",
-        "type": "string"
+        "title": "Support Status"
       }
     },
+    "type": "object",
     "required": [
       "chunk_id",
       "paper_id",
@@ -185,41 +205,78 @@ export const backendSchemas = {
       "quote",
       "support_status"
     ],
-    "title": "AskCitation",
-    "type": "object"
+    "title": "AskCitation"
   },
   "AskRequest": {
     "properties": {
       "paper_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
+        "title": "Paper Id"
       },
       "question": {
+        "type": "string",
         "minLength": 1,
-        "title": "Question",
-        "type": "string"
+        "title": "Question"
       }
     },
+    "type": "object",
     "required": [
       "paper_id",
       "question"
     ],
-    "title": "AskRequest",
-    "type": "object"
+    "title": "AskRequest"
   },
   "AskResponse": {
     "properties": {
-      "answer": {
-        "title": "Answer",
-        "type": "string"
-      },
       "answer_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Answer Id",
-        "type": "string"
+        "title": "Answer Id"
       },
-      "chunking_version": {
+      "answer": {
+        "type": "string",
+        "title": "Answer"
+      },
+      "insufficient_evidence": {
+        "type": "boolean",
+        "title": "Insufficient Evidence"
+      },
+      "verification_status": {
+        "type": "string",
+        "enum": [
+          "verified",
+          "partial",
+          "insufficient",
+          "failed"
+        ],
+        "title": "Verification Status"
+      },
+      "paper_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Paper Id"
+      },
+      "title": {
+        "type": "string",
+        "title": "Title"
+      },
+      "citations": {
+        "items": {
+          "$ref": "#/components/schemas/AskCitation"
+        },
+        "type": "array",
+        "title": "Citations"
+      },
+      "warnings": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array",
+        "title": "Warnings",
+        "default": []
+      },
+      "provider": {
         "anyOf": [
           {
             "type": "string"
@@ -228,14 +285,29 @@ export const backendSchemas = {
             "type": "null"
           }
         ],
-        "title": "Chunking Version"
+        "title": "Provider"
       },
-      "citations": {
-        "items": {
-          "$ref": "#/components/schemas/AskCitation"
-        },
-        "title": "Citations",
-        "type": "array"
+      "model": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Model"
+      },
+      "prompt_version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Prompt Version"
       },
       "embedding_model": {
         "anyOf": [
@@ -259,9 +331,16 @@ export const backendSchemas = {
         ],
         "title": "Index Version"
       },
-      "insufficient_evidence": {
-        "title": "Insufficient Evidence",
-        "type": "boolean"
+      "chunking_version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Chunking Version"
       },
       "latency_ms": {
         "anyOf": [
@@ -273,68 +352,9 @@ export const backendSchemas = {
           }
         ],
         "title": "Latency Ms"
-      },
-      "model": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Model"
-      },
-      "paper_id": {
-        "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
-      },
-      "prompt_version": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Prompt Version"
-      },
-      "provider": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Provider"
-      },
-      "title": {
-        "title": "Title",
-        "type": "string"
-      },
-      "verification_status": {
-        "enum": [
-          "verified",
-          "partial",
-          "insufficient",
-          "failed"
-        ],
-        "title": "Verification Status",
-        "type": "string"
-      },
-      "warnings": {
-        "default": [],
-        "items": {
-          "type": "string"
-        },
-        "title": "Warnings",
-        "type": "array"
       }
     },
+    "type": "object",
     "required": [
       "answer_id",
       "answer",
@@ -344,11 +364,38 @@ export const backendSchemas = {
       "title",
       "citations"
     ],
-    "title": "AskResponse",
-    "type": "object"
+    "title": "AskResponse"
   },
   "DiscoveryPaperOut": {
     "properties": {
+      "external_id": {
+        "type": "string",
+        "title": "External Id"
+      },
+      "title": {
+        "type": "string",
+        "title": "Title"
+      },
+      "authors": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array",
+        "title": "Authors",
+        "default": []
+      },
+      "published": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Published"
+      },
       "abstract": {
         "anyOf": [
           {
@@ -360,17 +407,9 @@ export const backendSchemas = {
         ],
         "title": "Abstract"
       },
-      "authors": {
-        "default": [],
-        "items": {
-          "type": "string"
-        },
-        "title": "Authors",
-        "type": "array"
-      },
-      "external_id": {
-        "title": "External Id",
-        "type": "string"
+      "url": {
+        "type": "string",
+        "title": "Url"
       },
       "pdf_url": {
         "anyOf": [
@@ -383,39 +422,19 @@ export const backendSchemas = {
         ],
         "title": "Pdf Url"
       },
-      "published": {
-        "anyOf": [
-          {
-            "format": "date",
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Published"
-      },
       "source": {
-        "default": "arxiv",
+        "type": "string",
         "title": "Source",
-        "type": "string"
-      },
-      "title": {
-        "title": "Title",
-        "type": "string"
-      },
-      "url": {
-        "title": "Url",
-        "type": "string"
+        "default": "arxiv"
       }
     },
+    "type": "object",
     "required": [
       "external_id",
       "title",
       "url"
     ],
-    "title": "DiscoveryPaperOut",
-    "type": "object"
+    "title": "DiscoveryPaperOut"
   },
   "DiscoveryResponse": {
     "properties": {
@@ -423,56 +442,26 @@ export const backendSchemas = {
         "items": {
           "$ref": "#/components/schemas/DiscoveryPaperOut"
         },
-        "title": "Items",
-        "type": "array"
+        "type": "array",
+        "title": "Items"
       }
     },
+    "type": "object",
     "required": [
       "items"
     ],
-    "title": "DiscoveryResponse",
-    "type": "object"
+    "title": "DiscoveryResponse"
   },
   "DocumentInfo": {
     "properties": {
-      "content_hash": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Content Hash"
-      },
       "document_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Document Id",
-        "type": "string"
+        "title": "Document Id"
       },
-      "error": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Error"
-      },
-      "extracted_at": {
-        "anyOf": [
-          {
-            "format": "date-time",
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Extracted At"
+      "status": {
+        "type": "string",
+        "title": "Status"
       },
       "page_count": {
         "anyOf": [
@@ -484,6 +473,17 @@ export const backendSchemas = {
           }
         ],
         "title": "Page Count"
+      },
+      "content_hash": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Content Hash"
       },
       "parser_name": {
         "anyOf": [
@@ -507,150 +507,25 @@ export const backendSchemas = {
         ],
         "title": "Parser Version"
       },
-      "status": {
-        "title": "Status",
-        "type": "string"
-      },
       "warnings": {
-        "default": [],
         "items": {
           "type": "string"
         },
+        "type": "array",
         "title": "Warnings",
-        "type": "array"
-      }
-    },
-    "required": [
-      "document_id",
-      "status"
-    ],
-    "title": "DocumentInfo",
-    "type": "object"
-  },
-  "ErrorDetail": {
-    "properties": {
-      "code": {
-        "title": "Code",
-        "type": "string"
+        "default": []
       },
-      "details": {
-        "additionalProperties": true,
-        "default": {},
-        "title": "Details",
-        "type": "object"
-      },
-      "message": {
-        "title": "Message",
-        "type": "string"
-      }
-    },
-    "required": [
-      "code",
-      "message"
-    ],
-    "title": "ErrorDetail",
-    "type": "object"
-  },
-  "ErrorResponse": {
-    "properties": {
-      "error": {
-        "$ref": "#/components/schemas/ErrorDetail"
-      }
-    },
-    "required": [
-      "error"
-    ],
-    "title": "ErrorResponse",
-    "type": "object"
-  },
-  "HTTPValidationError": {
-    "properties": {
-      "detail": {
-        "items": {
-          "$ref": "#/components/schemas/ValidationError"
-        },
-        "title": "Detail",
-        "type": "array"
-      }
-    },
-    "title": "HTTPValidationError",
-    "type": "object"
-  },
-  "HealthResponse": {
-    "properties": {
-      "services": {
-        "additionalProperties": {
-          "type": "string"
-        },
-        "default": {},
-        "title": "Services",
-        "type": "object"
-      },
-      "status": {
-        "default": "ok",
-        "title": "Status",
-        "type": "string"
-      }
-    },
-    "title": "HealthResponse",
-    "type": "object"
-  },
-  "PaperDetail": {
-    "properties": {
-      "abstract": {
+      "extracted_at": {
         "anyOf": [
           {
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           {
             "type": "null"
           }
         ],
-        "title": "Abstract"
-      },
-      "added_at": {
-        "anyOf": [
-          {
-            "format": "date-time",
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Added At"
-      },
-      "authors": {
-        "default": [],
-        "items": {},
-        "title": "Authors",
-        "type": "array"
-      },
-      "chunk_count": {
-        "default": 0,
-        "title": "Chunk Count",
-        "type": "integer"
-      },
-      "document": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/DocumentInfo"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "doi": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Doi"
+        "title": "Extracted At"
       },
       "error": {
         "anyOf": [
@@ -662,21 +537,170 @@ export const backendSchemas = {
           }
         ],
         "title": "Error"
+      }
+    },
+    "type": "object",
+    "required": [
+      "document_id",
+      "status"
+    ],
+    "title": "DocumentInfo"
+  },
+  "ErrorDetail": {
+    "properties": {
+      "code": {
+        "type": "string",
+        "title": "Code"
       },
-      "external_id": {
-        "title": "External Id",
-        "type": "string"
+      "message": {
+        "type": "string",
+        "title": "Message"
       },
-      "index_version": {
-        "title": "Index Version",
-        "type": "string"
+      "details": {
+        "additionalProperties": true,
+        "type": "object",
+        "title": "Details",
+        "default": {}
+      }
+    },
+    "type": "object",
+    "required": [
+      "code",
+      "message"
+    ],
+    "title": "ErrorDetail"
+  },
+  "ErrorResponse": {
+    "properties": {
+      "error": {
+        "$ref": "#/components/schemas/ErrorDetail"
+      }
+    },
+    "type": "object",
+    "required": [
+      "error"
+    ],
+    "title": "ErrorResponse"
+  },
+  "HTTPValidationError": {
+    "properties": {
+      "detail": {
+        "items": {
+          "$ref": "#/components/schemas/ValidationError"
+        },
+        "type": "array",
+        "title": "Detail"
+      }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+  },
+  "HealthResponse": {
+    "properties": {
+      "status": {
+        "type": "string",
+        "title": "Status",
+        "default": "ok"
+      },
+      "services": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object",
+        "title": "Services",
+        "default": {}
+      }
+    },
+    "type": "object",
+    "title": "HealthResponse"
+  },
+  "IngestionJobInfo": {
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Job Id"
       },
       "paper_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
+        "title": "Paper Id"
       },
-      "pdf_url": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "Status"
+      },
+      "attempts": {
+        "type": "integer",
+        "title": "Attempts",
+        "default": 0
+      },
+      "max_attempts": {
+        "type": "integer",
+        "title": "Max Attempts",
+        "default": 3
+      },
+      "force": {
+        "type": "boolean",
+        "title": "Force",
+        "default": false
+      },
+      "enqueued_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Enqueued At"
+      },
+      "started_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Started At"
+      },
+      "finished_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Finished At"
+      },
+      "run_after": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Run After"
+      },
+      "last_error_code": {
         "anyOf": [
           {
             "type": "string"
@@ -685,25 +709,81 @@ export const backendSchemas = {
             "type": "null"
           }
         ],
-        "title": "Pdf Url"
+        "title": "Last Error Code"
       },
-      "processing_started_at": {
+      "last_error": {
         "anyOf": [
           {
-            "format": "date-time",
             "type": "string"
           },
           {
             "type": "null"
           }
         ],
-        "title": "Processing Started At"
+        "title": "Last Error"
+      },
+      "processing_time_ms": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Processing Time Ms"
+      }
+    },
+    "type": "object",
+    "required": [
+      "job_id",
+      "paper_id",
+      "status"
+    ],
+    "title": "IngestionJobInfo",
+    "description": "Latest ingestion job for a paper (also the job-status response)."
+  },
+  "PaperDetail": {
+    "properties": {
+      "paper_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Paper Id"
+      },
+      "external_id": {
+        "type": "string",
+        "title": "External Id"
+      },
+      "source": {
+        "type": "string",
+        "title": "Source"
+      },
+      "title": {
+        "type": "string",
+        "title": "Title"
+      },
+      "abstract": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Abstract"
+      },
+      "authors": {
+        "items": {},
+        "type": "array",
+        "title": "Authors",
+        "default": []
       },
       "published_at": {
         "anyOf": [
           {
-            "format": "date",
-            "type": "string"
+            "type": "string",
+            "format": "date"
           },
           {
             "type": "null"
@@ -711,28 +791,16 @@ export const backendSchemas = {
         ],
         "title": "Published At"
       },
-      "references": {
-        "default": [],
-        "items": {},
-        "title": "References",
-        "type": "array"
-      },
-      "source": {
-        "title": "Source",
-        "type": "string"
-      },
-      "status": {
-        "enum": [
-          "processing",
-          "ready",
-          "failed"
+      "year": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
         ],
-        "title": "Status",
-        "type": "string"
-      },
-      "title": {
-        "title": "Title",
-        "type": "string"
+        "title": "Year"
       },
       "venue": {
         "anyOf": [
@@ -745,18 +813,122 @@ export const backendSchemas = {
         ],
         "title": "Venue"
       },
-      "year": {
+      "doi": {
         "anyOf": [
           {
-            "type": "integer"
+            "type": "string"
           },
           {
             "type": "null"
           }
         ],
-        "title": "Year"
+        "title": "Doi"
+      },
+      "pdf_url": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Pdf Url"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "processing",
+          "ready",
+          "failed"
+        ],
+        "title": "Status"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Error"
+      },
+      "index_version": {
+        "type": "string",
+        "title": "Index Version"
+      },
+      "processing_started_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Processing Started At"
+      },
+      "added_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Added At"
+      },
+      "updated_at": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Updated At"
+      },
+      "document": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DocumentInfo"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "chunk_count": {
+        "type": "integer",
+        "title": "Chunk Count",
+        "default": 0
+      },
+      "references": {
+        "items": {},
+        "type": "array",
+        "title": "References",
+        "default": []
+      },
+      "job": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/IngestionJobInfo"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
+    "type": "object",
     "required": [
       "paper_id",
       "external_id",
@@ -765,8 +937,7 @@ export const backendSchemas = {
       "status",
       "index_version"
     ],
-    "title": "PaperDetail",
-    "type": "object"
+    "title": "PaperDetail"
   },
   "PaperListResponse": {
     "properties": {
@@ -774,174 +945,139 @@ export const backendSchemas = {
         "items": {
           "$ref": "#/components/schemas/PaperSummary"
         },
-        "title": "Items",
-        "type": "array"
+        "type": "array",
+        "title": "Items"
       }
     },
+    "type": "object",
     "required": [
       "items"
     ],
-    "title": "PaperListResponse",
-    "type": "object"
+    "title": "PaperListResponse"
   },
   "PaperSummary": {
     "properties": {
+      "paper_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Paper Id"
+      },
+      "title": {
+        "type": "string",
+        "title": "Title"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "processing",
+          "ready",
+          "failed"
+        ],
+        "title": "Status"
+      },
+      "chunk_count": {
+        "type": "integer",
+        "title": "Chunk Count",
+        "default": 0
+      },
+      "references_count": {
+        "type": "integer",
+        "title": "References Count",
+        "default": 0
+      },
       "added_at": {
         "anyOf": [
           {
-            "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           {
             "type": "null"
           }
         ],
         "title": "Added At"
-      },
-      "chunk_count": {
-        "default": 0,
-        "title": "Chunk Count",
-        "type": "integer"
-      },
-      "paper_id": {
-        "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
-      },
-      "references_count": {
-        "default": 0,
-        "title": "References Count",
-        "type": "integer"
-      },
-      "status": {
-        "enum": [
-          "processing",
-          "ready",
-          "failed"
-        ],
-        "title": "Status",
-        "type": "string"
-      },
-      "title": {
-        "title": "Title",
-        "type": "string"
       }
     },
+    "type": "object",
     "required": [
       "paper_id",
       "title",
       "status"
     ],
-    "title": "PaperSummary",
-    "type": "object"
+    "title": "PaperSummary"
   },
   "SearchRequest": {
     "properties": {
+      "paper_id": {
+        "type": "string",
+        "format": "uuid",
+        "title": "Paper Id"
+      },
+      "query": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Query"
+      },
       "limit": {
-        "default": 10,
+        "type": "integer",
         "maximum": 50.0,
         "minimum": 1.0,
         "title": "Limit",
-        "type": "integer"
-      },
-      "paper_id": {
-        "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
-      },
-      "query": {
-        "minLength": 1,
-        "title": "Query",
-        "type": "string"
+        "default": 10
       }
     },
+    "type": "object",
     "required": [
       "paper_id",
       "query"
     ],
-    "title": "SearchRequest",
-    "type": "object"
+    "title": "SearchRequest"
   },
   "SearchResponse": {
     "properties": {
       "query": {
-        "title": "Query",
-        "type": "string"
+        "type": "string",
+        "title": "Query"
       },
       "results": {
         "items": {
           "$ref": "#/components/schemas/SearchResult"
         },
-        "title": "Results",
-        "type": "array"
+        "type": "array",
+        "title": "Results"
       }
     },
+    "type": "object",
     "required": [
       "query",
       "results"
     ],
-    "title": "SearchResponse",
-    "type": "object"
+    "title": "SearchResponse"
   },
   "SearchResult": {
     "properties": {
-      "char_end": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Char End"
-      },
-      "char_start": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Char Start"
-      },
       "chunk_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Chunk Id",
-        "type": "string"
-      },
-      "page_end": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Page End"
-      },
-      "page_start": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "title": "Page Start"
+        "title": "Chunk Id"
       },
       "paper_id": {
+        "type": "string",
         "format": "uuid",
-        "title": "Paper Id",
-        "type": "string"
+        "title": "Paper Id"
+      },
+      "title": {
+        "type": "string",
+        "title": "Title"
       },
       "score": {
-        "title": "Score",
-        "type": "number"
+        "type": "number",
+        "title": "Score"
+      },
+      "text": {
+        "type": "string",
+        "title": "Text"
       },
       "section_path": {
         "anyOf": [
@@ -954,15 +1090,52 @@ export const backendSchemas = {
         ],
         "title": "Section Path"
       },
-      "text": {
-        "title": "Text",
-        "type": "string"
+      "page_start": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Page Start"
       },
-      "title": {
-        "title": "Title",
-        "type": "string"
+      "page_end": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Page End"
+      },
+      "char_start": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char Start"
+      },
+      "char_end": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Char End"
       }
     },
+    "type": "object",
     "required": [
       "chunk_id",
       "paper_id",
@@ -970,18 +1143,10 @@ export const backendSchemas = {
       "score",
       "text"
     ],
-    "title": "SearchResult",
-    "type": "object"
+    "title": "SearchResult"
   },
   "ValidationError": {
     "properties": {
-      "ctx": {
-        "title": "Context",
-        "type": "object"
-      },
-      "input": {
-        "title": "Input"
-      },
       "loc": {
         "items": {
           "anyOf": [
@@ -993,24 +1158,31 @@ export const backendSchemas = {
             }
           ]
         },
-        "title": "Location",
-        "type": "array"
+        "type": "array",
+        "title": "Location"
       },
       "msg": {
-        "title": "Message",
-        "type": "string"
+        "type": "string",
+        "title": "Message"
       },
       "type": {
-        "title": "Error Type",
-        "type": "string"
+        "type": "string",
+        "title": "Error Type"
+      },
+      "input": {
+        "title": "Input"
+      },
+      "ctx": {
+        "type": "object",
+        "title": "Context"
       }
     },
+    "type": "object",
     "required": [
       "loc",
       "msg",
       "type"
     ],
-    "title": "ValidationError",
-    "type": "object"
+    "title": "ValidationError"
   }
 } as const

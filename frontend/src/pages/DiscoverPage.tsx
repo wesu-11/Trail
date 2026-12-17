@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { addLibraryPaperWithRetry } from '../api/addPaper'
 import { useApi } from '../api/context'
@@ -108,6 +108,18 @@ export function DiscoverPage() {
   const [draft, setDraft] = useState('')
   const [submitted, setSubmitted] = useState<string | null>(null)
   const [addStates, setAddStates] = useState<Record<string, AddCardState>>({})
+  const mounted = useRef(true)
+  const addControllers = useRef(new Map<string, AbortController>())
+
+  useEffect(() => {
+    const controllers = addControllers.current
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      for (const controller of controllers.values()) controller.abort()
+      controllers.clear()
+    }
+  }, [])
 
   const discovery = useInfiniteQuery({
     queryKey: ['discovery', submitted],
@@ -134,12 +146,16 @@ export function DiscoverPage() {
   }
 
   async function handleAdd(item: DiscoveryItem) {
+    addControllers.current.get(item.external_id)?.abort()
+    const controller = new AbortController()
+    addControllers.current.set(item.external_id, controller)
     const startedAt = Date.now()
     setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'processing', startedAt } }))
     try {
       const result = await addLibraryPaperWithRetry(api, item.external_id, {
+        signal: controller.signal,
         onProcessingConflict: () =>
-          setAddStates((prev) => ({
+          mounted.current && setAddStates((prev) => ({
             ...prev,
             [item.external_id]: {
               phase: 'processing',
@@ -148,12 +164,19 @@ export function DiscoverPage() {
             },
           })),
       })
+      if (!mounted.current) return
       setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'settled', result } }))
       if (result.status === 'ready') {
         void queryClient.invalidateQueries({ queryKey: ['library'] })
       }
     } catch (error) {
+      if (!mounted.current) return
+      if (controller.signal.aborted) return
       setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'error', error } }))
+    } finally {
+      if (addControllers.current.get(item.external_id) === controller) {
+        addControllers.current.delete(item.external_id)
+      }
     }
   }
 
