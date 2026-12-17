@@ -169,13 +169,58 @@ def test_upgrade_0004_to_0005_marks_processing_failed_and_creates_jobs(engine, c
         version = connection.execute(
             text("SELECT version_num FROM alembic_version"),
         ).scalar()
-        assert version == "0005_ingestion_jobs"
+        assert version == "0006_chunks_embedding_hnsw"
         index_rows = connection.execute(
             text("SELECT indexname FROM pg_indexes WHERE tablename = 'ingestion_jobs'")
         ).fetchall()
         index_names = {row[0] for row in index_rows}
         assert "uq_ingestion_jobs_active_paper" in index_names
         assert "ix_ingestion_jobs_claim" in index_names
+        chunk_indexes = (
+            connection.execute(
+                text(
+                    "SELECT indexdef FROM pg_indexes "
+                    "WHERE indexname = 'ix_chunks_embedding_hnsw'"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(chunk_indexes) == 1
+        assert "USING hnsw (embedding vector_cosine_ops)" in chunk_indexes[0]
+
+
+def test_hnsw_migration_downgrade_and_upgrade(engine, config):
+    """The new index is removed and recreated across an Alembic round trip."""
+    upgrade(config, "head")
+    with engine.begin() as connection:
+        assert (
+            connection.execute(
+                text("SELECT to_regclass('ix_chunks_embedding_hnsw')")
+            ).scalar()
+            == "ix_chunks_embedding_hnsw"
+        )
+
+    from alembic import command
+
+    command.downgrade(config, "0005_ingestion_jobs")
+    with engine.begin() as connection:
+        assert (
+            connection.execute(
+                text("SELECT to_regclass('ix_chunks_embedding_hnsw')")
+            ).scalar()
+            is None
+        )
+
+    upgrade(config, "head")
+    with engine.begin() as connection:
+        definition = connection.execute(
+            text(
+                "SELECT indexdef FROM pg_indexes "
+                "WHERE indexname = 'ix_chunks_embedding_hnsw'"
+            )
+        ).scalar_one()
+        assert "vector_cosine_ops" in definition
 
 
 def test_active_job_uniqueness_and_queued_status(engine, config):

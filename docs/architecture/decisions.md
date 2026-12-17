@@ -15,7 +15,7 @@ The project brief has fixed these scope decisions: arXiv discovery with explicit
 | D001 | Modular monolith with one API process; no worker or queue | Core | Microservices, worker/queue architecture | Ingestion consistently exceeds request limits or throughput grows |
 | D002 | Python 3.14 with FastAPI/Pydantic, locked dependencies | Core | Django, Litestar, Node/NestJS | A framework need such as admin/auth or a TypeScript-only team dominates |
 | D003 | React + TypeScript + Vite single-page frontend | Core | Next.js, SvelteKit, server-rendered app | Public SEO/content or server-side product needs appear |
-| D004 | PostgreSQL with pgvector, 384-dimensional vectors, exact search initially | Core | Qdrant, Milvus, Weaviate, SQLite | Scale, filtering, or vector features exceed pgvector |
+| D004 | PostgreSQL with pgvector, 384-dimensional vectors, exact search in production; retain HNSW as an unapplied future optimization | Core | Qdrant, Milvus, Weaviate, SQLite | Corpus growth and measurements show exact retrieval is a bottleneck; see [semantic search validation](semantic-search-validation.md) |
 | D005 | Local Sentence Transformers embeddings; `all-MiniLM-L6-v2` initially; `bge-small-en-v1.5` as benchmark alternative | Core | Hosted embeddings; larger local model | Local speed/quality is insufficient, or privacy/cost favors a hosted model |
 | D006 | LLM through a provider-independent interface; Gemini initially, OpenRouter as alternative | Core | Hard-coded provider; local open-weight LLM | Cost, privacy, offline, or quality requirements favor another option |
 | D007 | Explicit modular RAG pipeline, no heavy framework | Core | LangChain, LlamaIndex | A specific primitive saves substantial effort without hiding behavior |

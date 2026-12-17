@@ -87,4 +87,14 @@ class Chunk(Base):
         Index("ix_chunks_paper_id", "paper_id"),
         Index("ix_chunks_document_id", "document_id"),
         Index("ix_chunks_paper_id_index_version", "paper_id", "index_version"),
+        # HNSW index for approximate cosine similarity search.
+        # Used by pgvector's <=> operator when available; falls back to
+        # sequential scan if the index is absent or incompatible.
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_with={"m": 16, "ef_construction": 64},
+        ),
     )

@@ -234,7 +234,7 @@ def test_downgrade_fails_with_per_session_duplicates_then_succeeds(migrated_engi
         command.downgrade(_alembic(), "0003_schema_consistency")
     assert (
         _scalar(migrated_engine, "SELECT version_num FROM alembic_version")
-        == "0005_ingestion_jobs"
+        == "0006_chunks_embedding_hnsw"
     )
 
     with migrated_engine.begin() as connection:

@@ -17,7 +17,7 @@ from typing import Any, Protocol
 
 from app.interfaces import RetrievalError, RetrievedChunk
 from app.models import Chunk
-from sqlalchemy import Float, bindparam, func, or_, select
+from sqlalchemy import Float, bindparam, func, or_, select, text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("trail.rag.retrieval")
@@ -295,12 +295,36 @@ class PgVectorRetriever:
         limit: int,
         vector: list[float],
     ) -> list[RetrievedChunk]:
-        statement = build_postgres_statement(paper_ids, index_version, limit, vector)
+        # The caller already widened ``limit`` for table policy. Keep SQL
+        # output bounded to that pool; widen the HNSW graph search separately
+        # because PostgreSQL applies paper/version filters after ANN scanning.
+        candidate_limit = limit
+        ef_search = max(100, candidate_limit * 10)
+
+        # ef_search is supported by all pgvector HNSW versions. This setting
+        # is local to this transaction and does not leak to other requests
+        # using the pooled connection.
+        session.execute(
+            text("SELECT set_config('hnsw.ef_search', :ef_search, true)"),
+            {"ef_search": str(ef_search)},
+        )
+        # pgvector 0.8+ continues the HNSW scan when SQL filters discard
+        # candidates. Older versions ignore this custom setting and retain
+        # the widened ef_search behavior above.
+        session.execute(
+            text("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)")
+        )
+
+        statement = build_postgres_statement(
+            paper_ids, index_version, candidate_limit, vector
+        )
         results: list[RetrievedChunk] = []
         for chunk, distance in session.execute(statement):
             # ``<=>`` is cosine distance; expose cosine similarity.
             results.append(_to_retrieved(chunk, 1.0 - float(distance)))
-        return results
+
+        # After filtering, truncate to the requested limit.
+        return results[:limit]
 
     def _python_cosine(
         self,
