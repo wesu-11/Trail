@@ -48,6 +48,42 @@ def assert_paper_searchable(
     return paper
 
 
+def release_paper_snapshot(
+    session: Session,
+    paper: Paper,
+    *,
+    had_transaction: bool = False,
+) -> None:
+    """Detach a validated paper row and release its read transaction.
+
+    ``session.get`` autobegins a transaction and checks out a pooled DB
+    connection.  Long external work (embedding, retrieval, generation) must
+    not hold that connection, so callers snapshot ``paper`` by expunging the
+    fully loaded row before ending the read transaction.  The detached
+    instance keeps the loaded column values needed for the rest of the
+    request, and the next persistence transaction starts fresh.
+
+    Never roll back a transaction that already existed before the paper load
+    (``had_transaction=True``) or that contains unrelated pending session work
+    (new/dirty/deleted rows or a nested transaction): doing so would silently
+    discard the caller's changes.  In those cases only the snapshot is
+    detached; normal request-scoped Ask/Search sessions have no pre-existing
+    transaction or pending work, so their read transaction is still released.
+    """
+
+    session.expunge(paper)
+    if had_transaction or not session.in_transaction():
+        return
+    if (
+        session.in_nested_transaction()
+        or session.new
+        or session.dirty
+        or session.deleted
+    ):
+        return
+    session.rollback()
+
+
 class SearchService:
     def __init__(
         self,
@@ -62,9 +98,11 @@ class SearchService:
         self.research_session_id = research_session_id
 
     def search(self, paper_id: uuid.UUID, query: str, limit: int) -> SearchResponse:
+        had_transaction = self.session.in_transaction()
         paper = assert_paper_searchable(
             self.session, self.settings, paper_id, self.research_session_id
         )
+        release_paper_snapshot(self.session, paper, had_transaction=had_transaction)
         try:
             chunks = self.services.rag.retriever.retrieve(
                 query,
@@ -81,6 +119,15 @@ class SearchService:
     def _upstream_error(self, exc: PipelineError) -> AppError:
         if exc.code == "index_incompatible":
             return UnprocessableError(exc.message, code=exc.code, details=exc.details)
+        if exc.code == "embedding_input_too_long":
+            return UnprocessableError(exc.message, code=exc.code, details=exc.details)
+        if exc.code == "rate_limited":
+            return AppError(
+                exc.message,
+                code=exc.code,
+                status_code=429,
+                details=exc.details,
+            )
         if "timeout" in exc.code.lower():
             return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
         return UpstreamError(exc.message, code=exc.code, details=exc.details)

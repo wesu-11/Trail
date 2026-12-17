@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
@@ -203,7 +204,10 @@ class PgVectorRetriever:
                 code="missing_index_version",
                 retryable=False,
             )
+        embed_started = time.perf_counter()
         vector = self._embed(question)
+        embed_ms = int((time.perf_counter() - embed_started) * 1000)
+        db_started = time.perf_counter()
         session = self.session_factory()
         try:
             dialect = session.get_bind().dialect.name
@@ -217,7 +221,17 @@ class PgVectorRetriever:
                 ranked = self._python_cosine(
                     session, ids, index_version, pool_limit, vector
                 )
-            return _apply_table_policy(ranked, question, limit)
+            selected = _apply_table_policy(ranked, question, limit)
+            # Stage split for Ask diagnostics: embedding vs database work.
+            # The question text is never logged.
+            logger.info(
+                "retrieval_timing embed_ms=%d db_ms=%d candidates=%d papers=%d",
+                embed_ms,
+                int((time.perf_counter() - db_started) * 1000),
+                len(selected),
+                len(ids),
+            )
+            return selected
         except RetrievalError:
             raise
         except Exception as exc:  # noqa: BLE001 - database errors become retrieval errors

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from functools import lru_cache
@@ -170,6 +171,14 @@ class Settings(BaseSettings):
     # whitespace-only values (the placeholder in .env.example) normalize to
     # None, i.e. "not configured" -- never a usable credential.
     gemini_api_key: SecretStr | None = None
+    # Per-attempt Gemini read timeout and bounded retry budget.  The total
+    # generation deadline (attempts + backoff) is derived in the provider;
+    # retries honor Retry-After but never sleep past that deadline, and
+    # permanent failures (auth/config) are never retried.
+    llm_timeout_seconds: float = 30.0
+    llm_max_attempts: int = 2
+    llm_retry_backoff_seconds: float = 1.0
+    llm_retry_max_backoff_seconds: float = 8.0
     # v2: strict verbatim/contiguous quote instructions in rag.context.
     prompt_version: str = "v2"
 
@@ -256,6 +265,31 @@ class Settings(BaseSettings):
             )
         if self.ingestion_shutdown_grace_seconds < 0:
             raise ValueError("INGESTION_SHUTDOWN_GRACE_SECONDS must not be negative.")
+        if not math.isfinite(self.llm_timeout_seconds) or self.llm_timeout_seconds <= 0:
+            raise ValueError(
+                "LLM_TIMEOUT_SECONDS must be a finite value greater than zero."
+            )
+        if self.llm_max_attempts < 1:
+            raise ValueError("LLM_MAX_ATTEMPTS must be at least 1.")
+        if self.llm_max_attempts > 10:
+            raise ValueError(
+                "LLM_MAX_ATTEMPTS must be at most 10; generation retries are "
+                "bounded to avoid retry storms and duplicate token spend."
+            )
+        if (
+            not math.isfinite(self.llm_retry_backoff_seconds)
+            or self.llm_retry_backoff_seconds < 0
+        ):
+            raise ValueError(
+                "LLM_RETRY_BACKOFF_SECONDS must be finite and not negative."
+            )
+        if (
+            not math.isfinite(self.llm_retry_max_backoff_seconds)
+            or self.llm_retry_max_backoff_seconds < 0
+        ):
+            raise ValueError(
+                "LLM_RETRY_MAX_BACKOFF_SECONDS must be finite and not negative."
+            )
         # Browsers reject SameSite=None cookies without Secure; an explicit
         # secure=false + samesite=none is a configuration error, not a
         # silently-different runtime behavior. (samesite=none with secure

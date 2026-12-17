@@ -127,6 +127,19 @@ def _lifespan(
             close = getattr(services.discovery, "close", None)
             if callable(close):
                 close()
+            # The Gemini provider owns a shared pooled HTTP client; close it
+            # like discovery's.  Generators without a client (mocks/fakes)
+            # simply have no ``close``.
+            generator_close = getattr(
+                getattr(getattr(services, "rag", None), "generator", None),
+                "close",
+                None,
+            )
+            if callable(generator_close):
+                try:
+                    generator_close()
+                except Exception:  # noqa: BLE001 - shutdown is best-effort
+                    logger.exception("Failed to close the generator HTTP client")
             # Order matters: close() first marks each embedder closed
             # without waiting for any in-progress load (separate lifecycle
             # lock), so no warm-up thread can initialize or publish a model

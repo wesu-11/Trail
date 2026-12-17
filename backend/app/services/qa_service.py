@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import math
 import time
 import uuid
 from dataclasses import replace
@@ -14,6 +16,7 @@ from app.errors import (
     AnswerNotFoundError,
     AppError,
     ConflictError,
+    ServiceUnavailableError,
     UnprocessableError,
     UpstreamError,
     UpstreamTimeoutError,
@@ -21,6 +24,7 @@ from app.errors import (
 from app.interfaces import (
     ANSWER_SCHEMA,
     ClaimResult,
+    GenerationError,
     PipelineError,
     RetrievedChunk,
     ValidatedCitation,
@@ -28,11 +32,98 @@ from app.interfaces import (
 )
 from app.models import Answer, Chunk, Citation, Paper, Query
 from app.schemas.ask import AskCitation, AskResponse
-from app.services.search_service import assert_paper_searchable
+from app.services.search_service import assert_paper_searchable, release_paper_snapshot
+
+logger = logging.getLogger("trail.qa")
 
 INSUFFICIENT_MESSAGE = (
     "The paper does not contain enough evidence to answer this question."
 )
+
+_PROVIDER_ERROR_CODES = frozenset(
+    {
+        "invalid_model_output",
+        "output_truncated",
+        "provider_blocked",
+        "provider_error",
+        "provider_not_configured",
+        "provider_timeout",
+        "rate_limited",
+    }
+)
+# Client-visible provider error metadata only.  Upstream free-text fields
+# (``body``, ``error_message``, ``error_status``, ``error_code`` ...) stay on
+# the internal exception and in provider logs; they are never forwarded to
+# API clients because they can contain upstream internals or private data.
+_SAFE_PROVIDER_DETAIL_KEYS = frozenset(
+    {
+        "actual",
+        "attempt",
+        "block_reason",
+        "candidates_token_count",
+        "cause",
+        "claim_index",
+        "expected",
+        "field",
+        "finish_reason",
+        "keys",
+        "missing",
+        "position",
+        "prompt_token_count",
+        "provider",
+        "retry_after_seconds",
+        "status",
+        "total_token_count",
+        "type",
+        "unexpected",
+    }
+)
+_MAX_SAFE_DETAIL_STRING = 200
+_MAX_SAFE_DETAIL_ITEMS = 50
+_DROP_DETAIL_VALUE = object()
+
+
+def _sanitize_detail_value(value: Any, depth: int = 0) -> Any:
+    """Bound and copy a JSON-safe metadata value for a client response."""
+
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else _DROP_DETAIL_VALUE
+    if isinstance(value, str):
+        return value[:_MAX_SAFE_DETAIL_STRING]
+    if depth >= 2:
+        return _DROP_DETAIL_VALUE
+    if isinstance(value, (list, tuple)):
+        items = []
+        for item in value[:_MAX_SAFE_DETAIL_ITEMS]:
+            cleaned = _sanitize_detail_value(item, depth + 1)
+            if cleaned is not _DROP_DETAIL_VALUE:
+                items.append(cleaned)
+        return items
+    if isinstance(value, dict):
+        cleaned_dict: dict[str, Any] = {}
+        for key, item in list(value.items())[:_MAX_SAFE_DETAIL_ITEMS]:
+            if not isinstance(key, str):
+                continue
+            cleaned = _sanitize_detail_value(item, depth + 1)
+            if cleaned is not _DROP_DETAIL_VALUE:
+                cleaned_dict[key[:100]] = cleaned
+        return cleaned_dict
+    return _DROP_DETAIL_VALUE
+
+
+def _sanitize_provider_details(details: dict[str, Any]) -> dict[str, Any]:
+    sanitized: dict[str, Any] = {}
+    for key in sorted(_SAFE_PROVIDER_DETAIL_KEYS):
+        if key not in details:
+            continue
+        value = _sanitize_detail_value(details[key])
+        if value is not _DROP_DETAIL_VALUE:
+            sanitized[key] = value
+    return sanitized
 
 
 def _unique_occurrence(text: str, quote: str) -> int | None:
@@ -66,25 +157,26 @@ class QAService:
         *,
         limit: int | None = None,
     ) -> AskResponse:
+        had_transaction = self.session.in_transaction()
         paper = assert_paper_searchable(
             self.session, self.settings, paper_id, self.research_session_id
         )
+        # ``assert_paper_searchable`` loaded the row through this request
+        # session, which autobegins a transaction and checks out a pooled DB
+        # connection.  Detach the loaded snapshot and end that read
+        # transaction before embedding, retrieval and the Gemini call so Ask
+        # never starves the pool while waiting on upstream work.
+        release_paper_snapshot(self.session, paper, had_transaction=had_transaction)
         candidate_limit = limit or self.settings.retrieval_candidate_limit
         started = time.perf_counter()
+        # Per-stage timings for diagnostics (persisted in answer_json and
+        # logged after persistence).  The Query row is deliberately NOT
+        # created/flushed up front: a generation failure therefore leaves no
+        # orphaned rows, and a paper deleted mid-flight still surfaces as the
+        # same 409 at persistence via the paper foreign key.
+        timings_ms: dict[str, int] = {}
 
-        query = Query(
-            paper_id=paper.id,
-            session_id=paper.session_id,
-            question=question,
-            params={"limit": candidate_limit},
-        )
-        self.session.add(query)
-        try:
-            self.session.flush()
-        except IntegrityError as exc:
-            self.session.rollback()
-            raise self._paper_deleted_conflict(paper) from exc
-
+        stage_started = time.perf_counter()
         try:
             candidates = self.services.rag.retriever.retrieve(
                 question,
@@ -94,13 +186,26 @@ class QAService:
             )
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
+        timings_ms["retrieval_ms"] = self._stage_elapsed(stage_started)
 
         if not candidates:
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
-            answer = self._persist_answer_guarded(query, paper, validation, [], latency)
+            persist_started = time.perf_counter()
+            answer = self._persist_answer_guarded(
+                paper,
+                validation,
+                [],
+                latency,
+                question=question,
+                candidate_limit=candidate_limit,
+                stage_timings_ms=dict(timings_ms),
+            )
+            timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
+            self._log_ask_completed(answer, paper, validation, [], 0, None, timings_ms)
             return self._build_response(answer, paper, validation, [], latency)
 
+        stage_started = time.perf_counter()
         try:
             context = self.services.rag.context_builder.build(
                 candidates,
@@ -109,22 +214,37 @@ class QAService:
             )
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
+        timings_ms["context_ms"] = self._stage_elapsed(stage_started)
 
         if not context.chunks or not context.prompt.strip():
             latency = self._elapsed(started)
             validation = self._insufficient_validation()
+            persist_started = time.perf_counter()
             answer = self._persist_answer_guarded(
-                query, paper, validation, candidates, latency
+                paper,
+                validation,
+                candidates,
+                latency,
+                question=question,
+                candidate_limit=candidate_limit,
+                stage_timings_ms=dict(timings_ms),
+            )
+            timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
+            self._log_ask_completed(
+                answer, paper, validation, candidates, 0, None, timings_ms
             )
             return self._build_response(answer, paper, validation, candidates, latency)
 
+        stage_started = time.perf_counter()
         try:
             model_output = self.services.rag.generator.generate_structured(
                 context.prompt, ANSWER_SCHEMA
             )
         except PipelineError as exc:
             raise self._upstream_error(exc) from exc
+        timings_ms["generation_ms"] = self._stage_elapsed(stage_started)
 
+        stage_started = time.perf_counter()
         try:
             validation = self.services.rag.validator.validate(
                 model_output, context.chunks
@@ -133,9 +253,33 @@ class QAService:
             raise self._upstream_error(exc) from exc
 
         validation = self._sanitize_validation(validation, candidates, paper)
+        timings_ms["validation_ms"] = self._stage_elapsed(stage_started)
         latency = self._elapsed(started)
+        generation_metadata = getattr(model_output, "generation_metadata", None)
+        if not isinstance(generation_metadata, dict):
+            generation_metadata = None
+
+        persist_started = time.perf_counter()
         answer = self._persist_answer_guarded(
-            query, paper, validation, candidates, latency, model_output
+            paper,
+            validation,
+            candidates,
+            latency,
+            model_output,
+            question=question,
+            candidate_limit=candidate_limit,
+            stage_timings_ms=dict(timings_ms),
+            generation_metadata=generation_metadata,
+        )
+        timings_ms["persistence_ms"] = self._stage_elapsed(persist_started)
+        self._log_ask_completed(
+            answer,
+            paper,
+            validation,
+            candidates,
+            len(context.chunks),
+            generation_metadata,
+            timings_ms,
         )
         return self._build_response(answer, paper, validation, candidates, latency)
 
@@ -232,12 +376,88 @@ class QAService:
     def _elapsed(self, started: float) -> int:
         return int((time.perf_counter() - started) * 1000)
 
+    def _stage_elapsed(self, started: float) -> int:
+        return int((time.perf_counter() - started) * 1000)
+
+    def _generator_identity(self) -> tuple[str, str]:
+        """Actual generator provenance, falling back to configuration.
+
+        Persisted/response provenance must describe the component that
+        produced (or was configured to produce) the answer.  Real providers
+        expose ``provider_name``/``model_name``; test doubles and degraded
+        placeholders fall back to settings so existing contracts hold.
+        """
+
+        generator = getattr(getattr(self.services, "rag", None), "generator", None)
+        provider = (
+            getattr(generator, "provider_name", None) or self.settings.llm_provider
+        )
+        model = getattr(generator, "model_name", None) or self.settings.llm_model
+        return str(provider), str(model)
+
+    def _log_ask_completed(
+        self,
+        answer: Answer,
+        paper: Paper,
+        validation: ValidationResult,
+        candidates: list[RetrievedChunk],
+        context_chunk_count: int,
+        generation_metadata: dict[str, Any] | None,
+        timings_ms: dict[str, int],
+    ) -> None:
+        """One structured, content-free diagnostics line per completed Ask.
+
+        Logs ids, stage durations, counts and token usage only -- never the
+        question, answer text, quotes, API keys or session tokens.
+        """
+
+        metadata = generation_metadata or {}
+        logger.info(
+            "ask_completed answer_id=%s paper_id=%s status=%s "
+            "retrieval_ms=%s context_ms=%s generation_ms=%s validation_ms=%s "
+            "persistence_ms=%s candidates=%d context_chunks=%d attempts=%s "
+            "finish_reason=%s prompt_tokens=%s output_tokens=%s dropped_claims=%d",
+            answer.id,
+            paper.id,
+            validation.verification_status,
+            timings_ms.get("retrieval_ms"),
+            timings_ms.get("context_ms"),
+            timings_ms.get("generation_ms"),
+            timings_ms.get("validation_ms"),
+            timings_ms.get("persistence_ms"),
+            len(candidates),
+            context_chunk_count,
+            metadata.get("attempts"),
+            metadata.get("finish_reason"),
+            metadata.get("prompt_token_count"),
+            metadata.get("candidates_token_count"),
+            validation.dropped_claim_count,
+        )
+
     def _upstream_error(self, exc: PipelineError) -> AppError:
+        details = (
+            _sanitize_provider_details(exc.details)
+            if isinstance(exc, GenerationError) or exc.code in _PROVIDER_ERROR_CODES
+            else exc.details
+        )
+        if exc.code == "provider_not_configured":
+            return ServiceUnavailableError(exc.message, code=exc.code, details=details)
         if exc.code == "index_incompatible":
-            return UnprocessableError(exc.message, code=exc.code, details=exc.details)
+            return UnprocessableError(exc.message, code=exc.code, details=details)
+        if exc.code == "embedding_input_too_long":
+            # The question itself exceeds the embedding model's input limit:
+            # a client error (422), not an upstream failure.
+            return UnprocessableError(exc.message, code=exc.code, details=details)
+        if exc.code == "rate_limited":
+            return AppError(
+                exc.message,
+                code=exc.code,
+                status_code=429,
+                details=details,
+            )
         if "timeout" in exc.code.lower():
-            return UpstreamTimeoutError(exc.message, code=exc.code, details=exc.details)
-        return UpstreamError(exc.message, code=exc.code, details=exc.details)
+            return UpstreamTimeoutError(exc.message, code=exc.code, details=details)
+        return UpstreamError(exc.message, code=exc.code, details=details)
 
     def _sanitize_validation(
         self,
@@ -408,23 +628,37 @@ class QAService:
 
     def _persist_answer_guarded(
         self,
-        query: Query,
         paper: Paper,
         validation: ValidationResult,
         candidates: list[RetrievedChunk],
         latency_ms: int,
         model_output: dict[str, Any] | None = None,
+        *,
+        question: str,
+        candidate_limit: int,
+        stage_timings_ms: dict[str, int] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> Answer:
         """Persist, mapping FK failures from a concurrent deletion to 409.
 
         If the paper (or a cited chunk) is deleted between retrieval and
         persistence, Postgres FK checks reject the query/answer/citation
-        inserts; rolling back leaves no orphaned rows behind.
+        inserts; rolling back leaves no orphaned rows behind.  This is the
+        single persistence point for an Ask: generation retries happen
+        before it, so retries can never duplicate an answer.
         """
 
         try:
             return self._persist_answer(
-                query, paper, validation, candidates, latency_ms, model_output
+                paper,
+                validation,
+                candidates,
+                latency_ms,
+                model_output,
+                question=question,
+                candidate_limit=candidate_limit,
+                stage_timings_ms=stage_timings_ms,
+                generation_metadata=generation_metadata,
             )
         except IntegrityError as exc:
             self.session.rollback()
@@ -432,13 +666,25 @@ class QAService:
 
     def _persist_answer(
         self,
-        query: Query,
         paper: Paper,
         validation: ValidationResult,
         candidates: list[RetrievedChunk],
         latency_ms: int,
         model_output: dict[str, Any] | None = None,
+        *,
+        question: str,
+        candidate_limit: int,
+        stage_timings_ms: dict[str, int] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
     ) -> Answer:
+        query = Query(
+            paper_id=paper.id,
+            session_id=paper.session_id,
+            question=question,
+            params={"limit": candidate_limit},
+        )
+        self.session.add(query)
+        self.session.flush()
         answer_json = {
             "answer": validation.answer_text,
             "insufficient_evidence": validation.insufficient_evidence,
@@ -457,14 +703,41 @@ class QAService:
         }
         if model_output is not None:
             answer_json["raw_model_output"] = model_output
+        if stage_timings_ms:
+            answer_json["stage_timings_ms"] = dict(stage_timings_ms)
+        if generation_metadata:
+            answer_json["generation"] = {
+                key: generation_metadata[key]
+                for key in (
+                    "attempts",
+                    "finish_reason",
+                    "prompt_token_count",
+                    "candidates_token_count",
+                    "total_token_count",
+                    "http_status",
+                    "parse_validation_ms",
+                )
+                if key in generation_metadata
+            }
+        provider_name, model_name = self._generator_identity()
 
         answer = Answer(
             query_id=query.id,
             session_id=paper.session_id,
             answer_text=validation.answer_text,
             answer_json=answer_json,
-            provider=self.settings.llm_provider,
-            model=self.settings.llm_model,
+            provider=provider_name,
+            model=model_name,
+            input_tokens=(
+                generation_metadata.get("prompt_token_count")
+                if generation_metadata
+                else None
+            ),
+            output_tokens=(
+                generation_metadata.get("candidates_token_count")
+                if generation_metadata
+                else None
+            ),
             prompt_version=self.settings.prompt_version,
             embedding_model=self.settings.embedding_model,
             index_version=paper.index_version,
@@ -530,8 +803,10 @@ class QAService:
             title=paper.title,
             citations=citations,
             warnings=list(validation.warnings),
-            provider=self.settings.llm_provider,
-            model=self.settings.llm_model,
+            # Echo the provenance persisted on the Answer so the immediate
+            # response and later GET /answers/{id} can never disagree.
+            provider=answer.provider,
+            model=answer.model,
             prompt_version=self.settings.prompt_version,
             embedding_model=self.settings.embedding_model,
             index_version=paper.index_version,

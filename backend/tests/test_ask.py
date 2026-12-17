@@ -24,7 +24,10 @@ def test_ask_returns_verified_answer_and_persists(client, ready_paper, bundle):
     assert body["insufficient_evidence"] is False
     assert body["paper_id"] == ready_paper["paper_id"]
     assert body["title"] == "Example Paper"
-    assert body["provider"] == "gemini"
+    # Provenance describes the actual generator component (the fake here),
+    # not the configured provider name -- see QAService._generator_identity.
+    assert body["provider"] == "fake"
+    assert body["model"] == "fake-model"
     assert body["embedding_model"] == "all-MiniLM-L6-v2"
     assert len(body["citations"]) == 1
     citation = body["citations"][0]

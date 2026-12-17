@@ -231,12 +231,20 @@ class FakeContextBuilder:
         return ContextBundle(prompt=prompt, chunks=chunks, estimated_tokens=50)
 
 
+class _MetadataOutput(dict):
+    """Dict output carrying a ``generation_metadata`` attribute (Task 6)."""
+
+    generation_metadata: dict | None = None
+
+
 class FakeGenerator:
     provider_name = "fake"
     model_name = "fake-model"
 
     def __init__(self) -> None:
         self.error: Exception | None = None
+        self.generation_metadata: dict | None = None
+        self.closed = False
         self.output: dict = {
             "answer": "The model used a dropout rate of 0.5.",
             "claims": [
@@ -262,7 +270,14 @@ class FakeGenerator:
         self.calls += 1
         if self.error is not None:
             raise self.error
+        if self.generation_metadata is not None:
+            output = _MetadataOutput(self.output)
+            output.generation_metadata = dict(self.generation_metadata)
+            return output
         return self.output
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakeValidator:
