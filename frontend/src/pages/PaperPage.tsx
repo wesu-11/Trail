@@ -74,7 +74,8 @@ export function PaperPage() {
     enabled: Boolean(paperId),
     // The query signal cancels the read when the route unmounts.
     queryFn: ({ signal }) => api.getPaper(paperId as string, signal),
-    refetchInterval: (query) => ingestionRefetchInterval(query.state.data?.status),
+    refetchInterval: (query) =>
+      ingestionRefetchInterval(query.state.data?.status, query),
   })
 
   // The list view caches the same paper row; once processing settles here,

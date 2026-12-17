@@ -34,6 +34,7 @@ from app.interfaces import (
     ValidationResult,
 )
 from app.models import Answer, Chunk, Citation, Paper, Query
+from app.observability import current_request_id
 from app.schemas.ask import AskCitation, AskResponse
 from app.services.answer_repair import (
     RepairStats,
@@ -604,13 +605,14 @@ class QAService:
         diagnostics = diagnostics or {}
         repair = diagnostics.get("repair") or {}
         logger.info(
-            "ask_completed answer_id=%s paper_id=%s status=%s "
+            "ask_completed request_id=%s answer_id=%s paper_id=%s status=%s "
             "retrieval_ms=%s context_ms=%s generation_ms=%s validation_ms=%s "
             "repair_ms=%s persistence_ms=%s candidates=%d context_chunks=%d "
             "context_tokens=%s context_sections=%d evidence_coverage=%s "
             "attempts=%s finish_reason=%s prompt_tokens=%s output_tokens=%s "
             "dropped_claims=%d rejection_reasons=%s repair_attempts=%s "
             "repair_outcome=%s repair_recovered=%s final_claims=%d",
+            current_request_id(),
             answer.id,
             paper.id,
             validation.verification_status,

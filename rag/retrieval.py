@@ -225,9 +225,12 @@ class PgVectorRetriever:
             # Stage split for Ask diagnostics: embedding vs database work.
             # The question text is never logged.
             logger.info(
-                "retrieval_timing embed_ms=%d db_ms=%d candidates=%d papers=%d",
+                "retrieval_timing paper_id=%s embed_ms=%d db_ms=%d ranked=%d "
+                "candidates=%d papers=%d",
+                ids[0] if ids else "-",
                 embed_ms,
                 int((time.perf_counter() - db_started) * 1000),
+                len(ranked),
                 len(selected),
                 len(ids),
             )

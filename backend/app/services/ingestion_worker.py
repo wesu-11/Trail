@@ -652,19 +652,22 @@ class IngestionWorker:
                 )
                 self._cancel_claimed(claimed)
                 return
-            queue_wait_ms = None
+            # Time since the job was first enqueued.  On attempts > 1 this
+            # includes the previous attempt and the retry backoff, so it is
+            # deliberately not labelled "queue wait".
+            since_enqueued_ms = None
             if claimed.enqueued_at is not None:
-                queue_wait_ms = int(
+                since_enqueued_ms = int(
                     (_now() - claimed.enqueued_at).total_seconds() * 1000
                 )
             logger.info(
                 "ingestion job claimed job_id=%s paper_id=%s attempt=%s/%s "
-                "queue_wait_ms=%s force=%s worker=%s",
+                "since_enqueued_ms=%s force=%s worker=%s",
                 claimed.job_id,
                 paper_id,
                 claimed.attempts,
                 claimed.max_attempts,
-                queue_wait_ms,
+                since_enqueued_ms,
                 claimed.force,
                 claimed.worker_id,
             )

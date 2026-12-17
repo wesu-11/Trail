@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.db import create_engine_and_session_factory
 from app.errors import AppError, error_body
 from app.interfaces import AppServices
+from app.observability import RequestIdMiddleware, current_request_id
 from app.providers import build_app_services
 
 logger = logging.getLogger("trail")
@@ -251,6 +252,10 @@ def create_app(
             allow_headers=["*"],
         )
 
+    # Added last => outermost, so every request (including CORS preflights)
+    # gets one correlation id and one timed access line.
+    app.add_middleware(RequestIdMiddleware, api_prefix=settings.api_prefix)
+
     for router in (
         health.router,
         discovery.router,
@@ -266,6 +271,17 @@ def create_app(
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        # One correlated line per failed request: code/status/route only --
+        # never the message details, question text or provider body.
+        route = request.scope.get("route")
+        logger.log(
+            logging.ERROR if exc.status_code >= 500 else logging.WARNING,
+            "app_error request_id=%s code=%s status=%s route=%s",
+            current_request_id(),
+            exc.code,
+            exc.status_code,
+            getattr(route, "path", None) or request.url.path,
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content=error_body(exc.code, exc.message, exc.details),

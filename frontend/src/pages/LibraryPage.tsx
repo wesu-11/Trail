@@ -24,10 +24,11 @@ export function LibraryPage() {
     queryFn: ({ signal }) => api.listLibrary({ limit: 100 }, signal),
     // Poll only while something can still change; terminal states stop it.
     refetchInterval: (query) => {
-      const hasActive = query.state.data?.items.some(
-        (item) => ingestionRefetchInterval(item.status, query) !== false,
+      const active = query.state.data?.items.find(
+        (item) => ingestionRefetchInterval(item.status) !== false,
       )
-      return hasActive ? undefined : false
+      // Always a number while active: `undefined` would disable polling.
+      return active ? ingestionRefetchInterval(active.status, query) : false
     },
   })
 

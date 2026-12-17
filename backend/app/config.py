@@ -168,7 +168,13 @@ class Settings(BaseSettings):
     embedding_warm_up: bool = True
     embedding_cache_dir: str | None = None
     embedding_torch_threads: int = 0
-    embedding_inference_concurrency: int = 2
+    embedding_inference_concurrency: int = 4
+
+    # PostgreSQL connection pool configuration.
+    # These values are tuned for Supabase (∼50–100 conn limit on free/Pro plans)
+    # and keep headroom for the in-process ingestion worker when enabled.
+    pg_pool_size: int = 5
+    pg_max_overflow: int = 10
 
     llm_provider: str = "gemini"
     # A real Gemini model ID (the resource name without the ``models/`` prefix

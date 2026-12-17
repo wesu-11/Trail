@@ -44,9 +44,7 @@ def _drop_papers_status_check() -> None:
     Match on the constraint text via raw SQL so we are not dependent on
     SQLAlchemy's naming-convention reflection mangling.
     """
-    op.execute(
-        "ALTER TABLE papers DROP CONSTRAINT IF EXISTS ck_papers_status"
-    )
+    op.execute("ALTER TABLE papers DROP CONSTRAINT IF EXISTS ck_papers_status")
 
 
 def upgrade() -> None:
@@ -156,9 +154,7 @@ def downgrade() -> None:
     op.drop_index("uq_ingestion_jobs_active_paper", table_name="ingestion_jobs")
     op.drop_table("ingestion_jobs")
 
-    op.execute(
-        "UPDATE papers SET status = 'failed' WHERE status = 'queued'"
-    )
+    op.execute("UPDATE papers SET status = 'failed' WHERE status = 'queued'")
     _drop_papers_status_check()
     # Re-create the legacy check (without ``queued``) using raw SQL.
     # Use the exact format from 0003_schema_consistency so PostgreSQL
@@ -166,6 +162,7 @@ def downgrade() -> None:
     _legacy_sql = (
         "ALTER TABLE papers ADD CONSTRAINT ck_papers_status "
         "CHECK (((status)::text = ANY ("
-        "(ARRAY['processing'::character varying, 'ready'::character varying, 'failed'::character varying])::text[])))"
+        "(ARRAY['processing'::character varying, 'ready'::character varying, "
+        "'failed'::character varying])::text[])))"
     )
     op.execute(_legacy_sql)

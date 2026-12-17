@@ -13,29 +13,29 @@ describe('ingestionRefetchInterval', () => {
     expect(ingestionRefetchInterval(undefined)).toBe(false)
   })
 
-  it('applies backoff: interval doubles with each consecutive refetch, capped at MAX', () => {
+  it('applies backoff: interval doubles with each consecutive update, capped at MAX', () => {
     // First poll: base interval
-    expect(ingestionRefetchInterval('queued', { state: { refetchCount: 0 } })).toBe(
+    expect(ingestionRefetchInterval('queued', { state: { dataUpdateCount: 0 } })).toBe(
       INGESTION_POLL_INTERVAL_MS,
     )
     // Second poll: doubled
-    expect(ingestionRefetchInterval('queued', { state: { refetchCount: 1 } })).toBe(
+    expect(ingestionRefetchInterval('queued', { state: { dataUpdateCount: 1 } })).toBe(
       INGESTION_POLL_INTERVAL_MS * 2,
     )
     // Third poll: doubled again, but capped at MAX
-    expect(ingestionRefetchInterval('queued', { state: { refetchCount: 5 } })).toBe(
+    expect(ingestionRefetchInterval('queued', { state: { dataUpdateCount: 5 } })).toBe(
       MAX_INGESTION_POLL_INTERVAL_MS,
     )
     // Very high count, still capped
-    expect(ingestionRefetchInterval('queued', { state: { refetchCount: 10 } })).toBe(
+    expect(ingestionRefetchInterval('queued', { state: { dataUpdateCount: 10 } })).toBe(
       MAX_INGESTION_POLL_INTERVAL_MS,
     )
   })
 
-  it('returns false for terminal states regardless of refetchCount', () => {
-    expect(ingestionRefetchInterval('ready', { state: { refetchCount: 0 } })).toBe(false)
-    expect(ingestionRefetchInterval('failed', { state: { refetchCount: 0 } })).toBe(false)
-    expect(ingestionRefetchInterval('succeeded', { state: { refetchCount: 0 } })).toBe(false)
-    expect(ingestionRefetchInterval('cancelled', { state: { refetchCount: 0 } })).toBe(false)
+  it('returns false for terminal states regardless of dataUpdateCount', () => {
+    expect(ingestionRefetchInterval('ready', { state: { dataUpdateCount: 0 } })).toBe(false)
+    expect(ingestionRefetchInterval('failed', { state: { dataUpdateCount: 0 } })).toBe(false)
+    expect(ingestionRefetchInterval('succeeded', { state: { dataUpdateCount: 0 } })).toBe(false)
+    expect(ingestionRefetchInterval('cancelled', { state: { dataUpdateCount: 0 } })).toBe(false)
   })
 })

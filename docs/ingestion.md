@@ -133,7 +133,14 @@ and shared by ingestion, Search and Ask. Loading is lazy and thread-safe:
 the process-local cache (keyed by model/revision/device) loads exactly once
 even under concurrent first requests, and `load_state()` exposes
 loaded/load-count/last-error without triggering a load. Concurrent encodes
-are bounded (`EMBEDDING_INFERENCE_CONCURRENCY`, default 2).
+are bounded (`EMBEDDING_INFERENCE_CONCURRENCY`, default 4) by one shared
+semaphore around `model.encode` - it does not reserve slots per caller;
+ingestion, Search and Ask compete first-come. Under a genuine 1 GiB / 2-vCPU
+cgroup, 4 permits reduced Search-during-ingestion p50 from 780 ms to 150 ms
+(p95 876 -> 735 ms) and Search embedding wait p95 from 844 ms to 57 ms, at
+the cost of ingestion p50 1.67 -> 1.84 s (+10 %); peak cgroup memory
+(~614-635 MiB) and CPU throttling stayed negligible. Use 2 only when CPU
+headroom matters more than interactive latency.
 
 At FastAPI startup the lifespan starts a background warm-up thread (unless
 `EMBEDDING_WARM_UP=false`): it never blocks readiness, failures are logged
@@ -151,23 +158,18 @@ The settled cost measured
 locally was ~2.4s cold load (dominated by torch import) and ~526 MiB RSS
 once loaded.
 
-**Known limitation (Task 3):** ingestion workers are always fresh
-forkserver processes, and **every ingestion loads a separate model instance
-in its worker child** (the pickled embedder drops the loaded model;
-sharing a loaded torch model across fork is unsafe). The process-local
-cache does not and cannot eliminate this per-ingestion reload — it only
-covers the parent process (Search/Ask and in-process calls). Eliminating
-the reload requires the persistent-worker/job-queue redesign planned for
-Task 3; until then each ingestion pays the child's import+load (measured
-~3s of the ~3.4s local warm-up in a fresh process). In the composed
-scenario below (parent loaded + fresh forkserver worker running a real
-ingestion) peak summed PSS measured ≈1025–1028 MiB locally. This is a
-process-tree PSS estimate, not cgroup usage, so it cannot establish whether
-the workload exceeds a 1 GiB deployment limit. It indicates substantial
-memory pressure and leaves no basis for claiming 1 GiB safety. At most one
-ingestion runs at a time (`IngestionRegistry` is globally exclusive) and
-uvicorn must run exactly one worker. Do not raise these limits on a ~1 GiB
-host without measuring inside a container with the actual memory cap.
+**In-process worker (current):** ingestion runs in the API process's durable
+job worker and shares the single loaded MiniLM embedder with Search/Ask
+(`ingestion_concurrency=1`), so there is no per-ingestion child-process model
+reload. The legacy forkserver path is retained only for tests/tooling.
+uvicorn must run exactly one worker (see `Dockerfile`). Task 9 measured this
+architecture locally inside a genuine 1 GiB cgroup (`MemoryMax=1G`, swap
+disabled, `CPUQuota=200%`, 2-CPU affinity) with the benchmark suite: peak
+cgroup memory was 645 MiB (676,839,424 bytes) across cold start, repeated
+ingestion, Search/Ask and concurrent ingestion, with no OOM and ~2 ms of CPU
+throttling. That is local evidence using synthetic PDFs and a mock generator
+- not a staging or production measurement. See `benchmarks/README.md`; keep
+headroom and re-run in staging before raising limits.
 
 Torch compute threads are capped (`EMBEDDING_TORCH_THREADS`, default auto:
 CPU affinity capped at 4). Model **weights** are cached on disk separately
@@ -191,22 +193,18 @@ with an actionable `embedding_failed` error carrying the path and a hint.
 The first process on a fresh volume downloads the pinned revision once;
 later deploys reuse it.
 
-`scripts/measure_embedding_memory.py` reports process RSS/PSS and cgroup
-measurements with distinct meanings. All memory values are MiB (2**20
-bytes). Per-process RSS/PSS fields are current snapshots; process peak RSS
-is a high-water mark since that process started. Summed process-tree RSS
-double-counts shared pages. Summed process-tree PSS apportions shared pages
-and is an estimate, not cgroup usage. Cgroup current usage is sampled during
-the composed run; the kernel's cgroup peak is cumulative since cgroup
-creation/reset and is **not** a measurement of this run. The configured
-cgroup limit is reported separately when readable. Latest recorded local
-run: warm-up peak RSS 601 MiB, batch-32 peak 612 MiB, 8 concurrent queries
-peak 613 MiB, and composed ingestion peak summed PSS 1025–1028 MiB (RSS sum
-~1280–1320 MiB, which double-counts shared pages). Those local process
-measurements do not establish cgroup usage or deployment memory safety. No
-cgroup files were readable on that host; run the script inside the Railway
-container (or a 1 GiB-capped local container) and verify the reported limit
-before making a 1 GiB safety claim.
+`scripts/measure_embedding_memory.py` and `benchmarks/run_benchmarks.py`
+report process RSS/PSS and cgroup measurements with distinct meanings. All
+memory values are MiB (2**20 bytes). Per-process RSS/PSS fields are current
+snapshots; process peak RSS is a high-water mark since that process started.
+Summed process-tree RSS double-counts shared pages. PSS apportions shared
+pages and excludes page cache, so it is an estimate, **not** container
+usage: in the Task 9 capped run the final PSS snapshot (≈692 MiB) exceeded
+cgroup `memory.current` (≈525 MiB). Cgroup `memory.current`/`memory.peak`
+together with the readable `memory.max` is the deployment-relevant number;
+peak is cumulative since cgroup creation, so use a fresh scope per
+scenario. The configured cgroup limit must be verified inside the run before
+making any 1 GiB safety claim.
 
 ## Parser selection
 

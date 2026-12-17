@@ -625,6 +625,7 @@ class GeminiLLMProvider:
             except GenerationError as exc:
                 last_error = exc
                 if not exc.retryable or attempt + 1 >= self.max_attempts:
+                    self._log_generation_failure(exc, attempt + 1, started)
                     raise
                 retry_after = exc.details.get("retry_after_seconds")
                 delay = self._retry_delay(
@@ -648,6 +649,7 @@ class GeminiLLMProvider:
                     details={"cause": type(exc).__name__, "attempt": attempt + 1},
                 )
                 if attempt + 1 >= self.max_attempts:
+                    self._log_generation_failure(last_error, attempt + 1, started)
                     raise last_error from exc
                 delay = self._retry_delay(attempt, None)
                 if delay >= deadline - time.monotonic():
@@ -662,6 +664,7 @@ class GeminiLLMProvider:
                     details={"cause": type(exc).__name__, "attempt": attempt + 1},
                 )
                 if attempt + 1 >= self.max_attempts:
+                    self._log_generation_failure(last_error, attempt + 1, started)
                     raise last_error from exc
                 delay = self._retry_delay(attempt, None)
                 if delay >= deadline - time.monotonic():
@@ -673,11 +676,35 @@ class GeminiLLMProvider:
                 )
                 self._sleep(delay)
         if last_error is not None:
+            self._log_generation_failure(last_error, self.max_attempts, started)
             raise last_error
         raise GenerationError(
             "The Gemini provider failed.",
             code="provider_error",
             retryable=False,
+        )
+
+    @staticmethod
+    def _log_generation_failure(
+        error: GenerationError, attempts: int, started: float
+    ) -> None:
+        """One content-free summary when generation finally fails.
+
+        Only classification and safe metadata: never the prompt, response
+        text or upstream error body (those stay on the exception/logged
+        separately where appropriate).
+        """
+
+        logger.error(
+            "gemini_generation_failed code=%s retryable=%s attempts=%d "
+            "elapsed_ms=%d finish_reason=%s prompt_tokens=%s output_tokens=%s",
+            error.code,
+            error.retryable,
+            attempts,
+            int((time.monotonic() - started) * 1000),
+            error.details.get("finish_reason"),
+            error.details.get("prompt_token_count"),
+            error.details.get("candidates_token_count"),
         )
 
     def _redact_text(self, text: str) -> str:

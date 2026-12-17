@@ -341,4 +341,7 @@ def test_retrieval_timing_log_excludes_question(db, caplog):
         results = _retriever(db).retrieve(question, [paper.id], 5, INDEX_VERSION)
     assert results
     assert "retrieval_timing" in caplog.text
+    assert f"paper_id={paper.id}" in caplog.text
+    assert "ranked=" in caplog.text
+    assert "candidates=" in caplog.text
     assert "SECRETQUESTIONXYZ" not in caplog.text
