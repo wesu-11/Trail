@@ -48,6 +48,7 @@ readable Markdown (:meth:`EvaluationReport.write_markdown`).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import time
@@ -82,6 +83,7 @@ __all__ = [
     "load_cases",
     "ndcg_at_k",
     "normalized_dcg",
+    "precision_at_k",
     "recall_at_k",
     "reciprocal_rank",
     "summarize_cases",
@@ -190,6 +192,10 @@ class EvaluationCase:
     judgments: tuple[RelevanceJudgment, ...] = ()
     human_evidence: tuple[HumanVerifiedEvidence, ...] = ()
     expected_abstention: bool = False
+    session_id: str | None = None
+    annotation_status: str = "needs_review"
+    answerability_status: str = "needs_review"
+    source_evidence: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -204,6 +210,13 @@ class EvaluationCase:
         object.__setattr__(self, "question", question)
         object.__setattr__(self, "judgments", tuple(self.judgments))
         object.__setattr__(self, "human_evidence", tuple(self.human_evidence))
+        object.__setattr__(self, "source_evidence", tuple(self.source_evidence))
+        if self.annotation_status not in {"needs_review", "human_verified"}:
+            raise ValueError("annotation_status must be needs_review or human_verified")
+        if self.answerability_status not in {"needs_review", "human_verified"}:
+            raise ValueError(
+                "answerability_status must be needs_review or human_verified"
+            )
         seen: dict[str, int] = {}
         for judgment in self.judgments:
             if judgment.chunk_id in seen:
@@ -270,7 +283,14 @@ class EvaluationCase:
         expected_abstention = bool(
             data.get(
                 "expected_abstention",
-                data.get("unanswerable", data.get("should_abstain", False)),
+                data.get(
+                    "unanswerable",
+                    data.get(
+                        "should_abstain",
+                        str(data.get("expected_answerability", "")).lower()
+                        == "unanswerable",
+                    ),
+                ),
             )
         )
         # A case with no relevant judgments and no evidence is an abstention
@@ -278,11 +298,15 @@ class EvaluationCase:
         # scored by whatever judgments exist (possibly none -> null metrics).
         case = cls(
             case_id=case_id,
-            paper_id=str(data.get("paper_id", "")),
+            paper_id=str(data.get("paper_identifier") or data.get("paper_id", "")),
             question=str(data.get("question", data.get("query", ""))),
             judgments=tuple(judgments),
             human_evidence=tuple(evidence),
             expected_abstention=expected_abstention,
+            session_id=str(data["session_id"]) if data.get("session_id") else None,
+            annotation_status=str(data.get("annotation_status", "needs_review")),
+            answerability_status=str(data.get("answerability_status", "needs_review")),
+            source_evidence=tuple(data.get("source_evidence", ())),
         )
         return case
 
@@ -370,6 +394,16 @@ def recall_at_k(
     return len(set(top) & relevant) / len(relevant)
 
 
+def precision_at_k(
+    retrieved_chunk_ids: Sequence[str], relevant_chunk_ids: Iterable[str], k: int
+) -> float | None:
+    relevant = {str(c) for c in relevant_chunk_ids}
+    if not relevant or k <= 0:
+        return None
+    top = _dedupe_preserving_order(retrieved_chunk_ids)[:k]
+    return len(set(top) & relevant) / k
+
+
 def reciprocal_rank(
     retrieved_chunk_ids: Sequence[str], relevant_chunk_ids: Iterable[str]
 ) -> float | None:
@@ -436,8 +470,14 @@ class CaseResult:
     question: str
     expected_abstention: bool
     retrieved_chunk_ids: list[str] = field(default_factory=list)
+    retrieved_chunks: list[dict[str, Any]] = field(default_factory=list)
+    source_evidence_matches: list[dict[str, Any]] = field(default_factory=list)
+    candidate_relevance_judgments: list[dict[str, Any]] = field(default_factory=list)
+    relevant_evidence_coverage: float | None = None
     recall_at_5: float | None = None
     recall_at_10: float | None = None
+    precision_at_5: float | None = None
+    precision_at_10: float | None = None
     reciprocal_rank: float | None = None
     ndcg_at_5: float | None = None
     ndcg_at_10: float | None = None
@@ -477,8 +517,14 @@ class CaseResult:
             "question": self.question,
             "expected_abstention": self.expected_abstention,
             "retrieved_chunk_ids": list(self.retrieved_chunk_ids),
+            "retrieved_chunks": list(self.retrieved_chunks),
+            "source_evidence_matches": list(self.source_evidence_matches),
+            "candidate_relevance_judgments": list(self.candidate_relevance_judgments),
+            "relevant_evidence_coverage": self.relevant_evidence_coverage,
             "recall_at_5": self.recall_at_5,
             "recall_at_10": self.recall_at_10,
+            "precision_at_5": self.precision_at_5,
+            "precision_at_10": self.precision_at_10,
             "reciprocal_rank": self.reciprocal_rank,
             "ndcg": self.ndcg_at_10,
             "ndcg_at_5": self.ndcg_at_5,
@@ -527,7 +573,7 @@ def summarize_cases(results: Sequence[CaseResult]) -> dict[str, Any]:
     human_total = sum(r.human_evidence_total for r in results)
     human_matched = sum(r.human_evidence_matched for r in results)
 
-    evaluated = [r for r in results if r.observed_insufficient_evidence is not None]
+    evaluated = [r for r in results if r.abstention_outcome is not None]
     expected_abs = [r for r in evaluated if r.expected_abstention]
     answerable = [r for r in evaluated if not r.expected_abstention]
     correct_abs = sum(1 for r in expected_abs if r.observed_insufficient_evidence)
@@ -552,14 +598,36 @@ def summarize_cases(results: Sequence[CaseResult]) -> dict[str, Any]:
         return latencies[index]
 
     ndcg10 = _mean_or_none(r.ndcg_at_10 for r in relevant)
+    provisional_judgments = [
+        (result, judgment)
+        for result in results
+        for judgment in result.candidate_relevance_judgments
+        if judgment.get("status") == "needs_review"
+    ]
+    provisional_retrieved = sum(
+        1
+        for result, judgment in provisional_judgments
+        if set(judgment.get("chunk_ids", ())) & set(result.retrieved_chunk_ids)
+    )
     claim_support_rate = claim_support
     summary: dict[str, Any] = {
         "total_cases": len(results),
         "evaluated_cases": len(results),
         "cases_with_relevance_judgments": len(relevant),
+        "provisional_candidate_judgments": len(provisional_judgments),
+        "provisional_candidate_hits_in_retrieval": provisional_retrieved,
+        "provisional_candidate_hit_rate": _rate(
+            provisional_retrieved, len(provisional_judgments)
+        ),
         "cases_with_human_evidence": len(human_cases),
         "answerable_cases": sum(1 for r in results if not r.expected_abstention),
         "unanswerable_cases": sum(1 for r in results if r.expected_abstention),
+        "answerability_review_cases": sum(
+            1
+            for r in results
+            if r.observed_insufficient_evidence is not None
+            and r.abstention_outcome is None
+        ),
         "retrieval_error_cases": sum(
             1 for r in results if r.error_code == "retrieval_error"
         ),
@@ -577,6 +645,8 @@ def summarize_cases(results: Sequence[CaseResult]) -> dict[str, Any]:
         "error_cases": sum(1 for r in results if r.error),
         "recall_at_5": _mean_or_none(r.recall_at_5 for r in results),
         "recall_at_10": _mean_or_none(r.recall_at_10 for r in results),
+        "precision_at_5": _mean_or_none(r.precision_at_5 for r in relevant),
+        "precision_at_10": _mean_or_none(r.precision_at_10 for r in relevant),
         "mrr": _mean_or_none(r.reciprocal_rank for r in results),
         "ndcg": ndcg10,
         "ndcg_at_5": _mean_or_none(r.ndcg_at_5 for r in results),
@@ -594,6 +664,9 @@ def summarize_cases(results: Sequence[CaseResult]) -> dict[str, Any]:
         "human_evidence_total": human_total,
         "human_evidence_matched": human_matched,
         "human_evidence_coverage": _rate(human_matched, human_total),
+        "relevant_evidence_coverage": _mean_or_none(
+            r.relevant_evidence_coverage for r in relevant
+        ),
         "abstention_evaluated_cases": len(evaluated),
         "correct_abstentions": correct_abs,
         "false_abstentions": false_abs,
@@ -692,6 +765,8 @@ def render_markdown(report: EvaluationReport) -> str:
         ("Cases with human-verified evidence", summary["cases_with_human_evidence"]),
         ("Recall@5", summary["recall_at_5"]),
         ("Recall@10", summary["recall_at_10"]),
+        ("Precision@5", summary["precision_at_5"]),
+        ("Precision@10", summary["precision_at_10"]),
         ("MRR", summary["mrr"]),
         ("nDCG@5", summary["ndcg_at_5"]),
         ("nDCG@10", summary["ndcg_at_10"]),
@@ -809,6 +884,9 @@ def render_markdown(report: EvaluationReport) -> str:
 class _PresentedChunk:
     chunk_id: str
     text: str | None
+    score: float | None = None
+    char_start: int | None = None
+    char_end: int | None = None
 
 
 @dataclass(slots=True)
@@ -828,6 +906,7 @@ class CaseObservation:
     latency_ms: float | None = None
     # True only when retrieval actually ran (so Recall/MRR/nDCG are defined).
     retrieval_evaluated: bool = False
+    candidate_relevance_judgments: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _chunk_id_of(chunk: Any) -> str:
@@ -855,7 +934,24 @@ def _normalize_presented(chunks: Sequence[Any] | None) -> list[_PresentedChunk]:
         if not chunk_id or chunk_id in seen:
             continue
         seen.add(chunk_id)
-        out.append(_PresentedChunk(chunk_id=chunk_id, text=text))
+        if isinstance(chunk, Mapping):
+            score = chunk.get("score")
+            start, end = chunk.get("char_start"), chunk.get("char_end")
+        else:
+            score = getattr(chunk, "score", None)
+            start, end = (
+                getattr(chunk, "char_start", None),
+                getattr(chunk, "char_end", None),
+            )
+        out.append(
+            _PresentedChunk(
+                chunk_id=chunk_id,
+                text=text,
+                score=float(score) if isinstance(score, (int, float)) else None,
+                char_start=int(start) if isinstance(start, int) else None,
+                char_end=int(end) if isinstance(end, int) else None,
+            )
+        )
     return out
 
 
@@ -914,8 +1010,12 @@ def _score_case(case: EvaluationCase, observation: CaseObservation) -> CaseResul
     # Expose relevant ids for summarize_cases via a lightweight attribute hack
     # avoided here: relevance metrics are computed directly below.
     retrieved_ids = [c.chunk_id for c in observation.retrieved_chunks]
-    relevant = case.relevant_chunk_ids
-    grades = case.relevance_by_chunk
+    relevant = (
+        case.relevant_chunk_ids if case.annotation_status == "human_verified" else set()
+    )
+    grades = (
+        case.relevance_by_chunk if case.annotation_status == "human_verified" else {}
+    )
 
     presented = observation.presented_chunks or observation.retrieved_chunks
     presented_by_id = {c.chunk_id: c for c in presented}
@@ -1024,6 +1124,8 @@ def _score_case(case: EvaluationCase, observation: CaseObservation) -> CaseResul
         outcome = "correct_abstention" if observed else "missed_abstention"
     else:
         outcome = "false_abstention" if observed else "answered"
+    if case.answerability_status != "human_verified":
+        outcome = None
 
     has_relevant = bool(relevant) and observation.retrieval_evaluated
     result = CaseResult(
@@ -1032,8 +1134,60 @@ def _score_case(case: EvaluationCase, observation: CaseObservation) -> CaseResul
         question=case.question,
         expected_abstention=case.expected_abstention,
         retrieved_chunk_ids=retrieved_ids,
+        retrieved_chunks=[
+            {
+                "chunk_id": c.chunk_id,
+                "rank": rank,
+                "score": c.score,
+                "char_start": c.char_start,
+                "char_end": c.char_end,
+            }
+            for rank, c in enumerate(observation.retrieved_chunks, start=1)
+        ],
+        source_evidence_matches=[
+            {
+                "source_char_start": item.get("char_start"),
+                "source_char_end": item.get("char_end"),
+                "matched_chunk_ids": [
+                    chunk.chunk_id
+                    for chunk in observation.retrieved_chunks
+                    if isinstance(item.get("char_start"), int)
+                    and isinstance(item.get("char_end"), int)
+                    and chunk.char_start is not None
+                    and chunk.char_end is not None
+                    and chunk.char_start < int(item["char_end"])
+                    and chunk.char_end > int(item["char_start"])
+                ],
+                "status": item.get("status", "needs_review"),
+            }
+            for item in case.source_evidence
+        ],
+        candidate_relevance_judgments=list(observation.candidate_relevance_judgments),
+        relevant_evidence_coverage=(
+            _rate(
+                sum(
+                    bool(x["matched_chunk_ids"])
+                    for x in case.source_evidence
+                    if x.get("status") == "human_verified"
+                ),
+                sum(
+                    1
+                    for x in case.source_evidence
+                    if x.get("status") == "human_verified"
+                ),
+            )
+            if case.annotation_status == "human_verified"
+            and observation.retrieval_evaluated
+            else None
+        ),
         recall_at_5=recall_at_k(retrieved_ids, relevant, 5) if has_relevant else None,
         recall_at_10=recall_at_k(retrieved_ids, relevant, 10) if has_relevant else None,
+        precision_at_5=precision_at_k(retrieved_ids, relevant, 5)
+        if has_relevant
+        else None,
+        precision_at_10=precision_at_k(retrieved_ids, relevant, 10)
+        if has_relevant
+        else None,
         reciprocal_rank=reciprocal_rank(retrieved_ids, relevant)
         if has_relevant
         else None,
@@ -1156,6 +1310,12 @@ def evaluate_observations(
 PaperIndexResolver = Callable[[str], Any]
 
 
+@dataclass(frozen=True, slots=True)
+class PaperResolution:
+    paper_id: uuid.UUID
+    index_version: str
+
+
 def _error_code_for(exc: Exception) -> str:
     code = str(getattr(exc, "code", "") or "")
     if code:
@@ -1211,14 +1371,37 @@ class EvaluationHarness:
             self.metadata.setdefault("model", getattr(generator, "model_name", None))
         self.metadata.setdefault("retrieval_limit", retrieval_limit)
 
-    def _resolve_index_version(self, case: EvaluationCase) -> str:
+    def _resolve_paper(self, case: EvaluationCase) -> tuple[Any, str]:
         if self.paper_index_resolver is None:
-            return str(self.metadata.get("index_version") or "")
-        resolved = self.paper_index_resolver(case.paper_id)
+            return _coerce_paper_ref(case.paper_id), str(
+                self.metadata.get("index_version") or ""
+            )
+        try:
+            resolved = self.paper_index_resolver(
+                case.paper_id, session_id=case.session_id
+            )
+        except TypeError:
+            # Retain compatibility with simple injected resolvers used in callers/tests.
+            resolved = self.paper_index_resolver(case.paper_id)
         if isinstance(resolved, str):
-            return resolved
-        value = getattr(resolved, "index_version", None)
-        return str(value or "")
+            paper_id = _coerce_paper_ref(case.paper_id)
+            version = resolved
+        else:
+            paper_id = getattr(
+                resolved,
+                "paper_id",
+                getattr(resolved, "id", _coerce_paper_ref(case.paper_id)),
+            )
+            version = str(getattr(resolved, "index_version", "") or "")
+        expected = str(self.metadata.get("index_version") or "")
+        if expected and version != expected:
+            raise ValueError(
+                f"paper {case.paper_id!r} has stale index version {version!r}; "
+                f"expected {expected!r}"
+            )
+        if not version:
+            raise ValueError(f"paper {case.paper_id!r} has no index version")
+        return paper_id, version
 
     def run(self, cases: Sequence[EvaluationCase]) -> EvaluationReport:
         if self.retriever is None:
@@ -1238,14 +1421,13 @@ class EvaluationHarness:
         started = time.perf_counter()
         observation = CaseObservation(case_id=case.case_id)
         try:
-            index_version = self._resolve_index_version(case)
+            paper_ref, index_version = self._resolve_paper(case)
         except Exception as exc:  # noqa: BLE001 - per-case isolation
             observation.error = _safe_error_message(exc, case)
             observation.error_code = _error_code_for(exc)
             observation.latency_ms = _elapsed_ms(started)
             return _score_case(case, observation)
 
-        paper_ref = _coerce_paper_ref(case.paper_id)
         try:
             retrieved = self.retriever.retrieve(
                 case.question, [paper_ref], self.retrieval_limit, index_version
@@ -1259,6 +1441,24 @@ class EvaluationHarness:
         retrieved = list(retrieved or [])
         observation.retrieved_chunks = _normalize_presented(retrieved)
         observation.retrieval_evaluated = True
+        resolve_spans = getattr(
+            self.paper_index_resolver, "resolve_source_chunks", None
+        )
+        if callable(resolve_spans) and case.source_evidence:
+            try:
+                observation.candidate_relevance_judgments = resolve_spans(
+                    case.paper_id,
+                    session_id=case.session_id,
+                    index_version=index_version,
+                    spans=case.source_evidence,
+                )
+            except Exception as exc:  # candidate labels cannot invalidate retrieval
+                observation.candidate_relevance_judgments = [
+                    {
+                        "status": "resolution_error",
+                        "error": _safe_error_message(exc, case),
+                    }
+                ]
 
         if self.generator is None:
             observation.latency_ms = _elapsed_ms(started)
@@ -1365,25 +1565,113 @@ def paper_index_resolver_from_session_factory(
     write or commit -- evaluating a paper never mutates the library.
     """
 
-    def resolve(paper_id: str) -> str:
+    def resolve(paper_id: str, *, session_id: str | None = None) -> PaperResolution:
         from app.models import Paper
 
-        try:
-            paper_uuid = uuid.UUID(str(paper_id))
-        except (ValueError, TypeError) as exc:
-            raise ValueError(f"paper_id {paper_id!r} is not a valid UUID") from exc
         session = session_factory()
         try:
-            paper = session.get(Paper, paper_uuid)
-            if paper is None:
-                raise LookupError(f"paper {paper_id!r} not found in library")
-            return str(paper.index_version)
+            try:
+                paper_uuid = uuid.UUID(str(paper_id))
+            except (ValueError, TypeError):
+                paper_uuid = None
+            if paper_uuid is not None:
+                paper = session.get(Paper, paper_uuid)
+                if paper is None or (
+                    session_id and str(paper.session_id) != session_id
+                ):
+                    raise LookupError(
+                        f"paper {paper_id!r} not found for requested session"
+                    )
+            else:
+                import re
+
+                from sqlalchemy import func, select
+
+                external_id = re.sub(r"^arxiv:", "", str(paper_id).strip(), flags=re.I)
+                external_id = re.sub(r"v\d+$", "", external_id, flags=re.I)
+                query = select(Paper).where(
+                    Paper.source == "arxiv",
+                    func.lower(Paper.external_id) == external_id.lower(),
+                )
+                if session_id:
+                    query = query.where(Paper.session_id == uuid.UUID(session_id))
+                matches = list(session.scalars(query).all())
+                if not matches:
+                    raise LookupError(
+                        f"arXiv paper {paper_id!r} not found for requested session"
+                    )
+                if len(matches) > 1:
+                    raise LookupError(
+                        f"arXiv paper {paper_id!r} is ambiguous; supply session_id"
+                    )
+                paper = matches[0]
+            return PaperResolution(
+                paper_id=paper.id, index_version=str(paper.index_version)
+            )
         finally:
             rollback = getattr(session, "rollback", None)
             if callable(rollback):
                 rollback()
             session.close()
 
+    def resolve_source_chunks(
+        paper_id: str,
+        *,
+        session_id: str | None,
+        index_version: str,
+        spans: Sequence[Mapping[str, Any]],
+    ) -> list[dict[str, Any]]:
+        from app.models import Chunk
+        from sqlalchemy import select
+
+        resolution = resolve(paper_id, session_id=session_id)
+        session = session_factory()
+        try:
+            chunks = list(
+                session.scalars(
+                    select(Chunk).where(
+                        Chunk.paper_id == resolution.paper_id,
+                        Chunk.index_version == index_version,
+                        Chunk.session_id == uuid.UUID(session_id)
+                        if session_id
+                        else True,
+                    )
+                ).all()
+            )
+            judgments: list[dict[str, Any]] = []
+            for evidence in spans:
+                start, end = evidence.get("char_start"), evidence.get("char_end")
+                if (
+                    not isinstance(start, int)
+                    or not isinstance(end, int)
+                    or end <= start
+                ):
+                    continue
+                matching = [
+                    chunk
+                    for chunk in chunks
+                    if chunk.char_start is not None
+                    and chunk.char_end is not None
+                    and chunk.char_start < end
+                    and chunk.char_end > start
+                ]
+                judgments.append(
+                    {
+                        "source_char_start": start,
+                        "source_char_end": end,
+                        "chunk_ids": [str(chunk.id) for chunk in matching],
+                        "relevance": int(evidence.get("relevance", 1)),
+                        "status": evidence.get("status", "needs_review"),
+                    }
+                )
+            return judgments
+        finally:
+            rollback = getattr(session, "rollback", None)
+            if callable(rollback):
+                rollback()
+            session.close()
+
+    resolve.resolve_source_chunks = resolve_source_chunks  # type: ignore[attr-defined]
     return resolve
 
 
@@ -1398,6 +1686,12 @@ def harness_from_services(
     """Build a harness from an ``AppServices``-like bundle (read-only use)."""
 
     rag = services.rag
+    run_metadata = dict(metadata or {})
+    current_index_version = getattr(
+        getattr(rag.retriever, "embedder", None), "index_version", None
+    )
+    if current_index_version:
+        run_metadata.setdefault("index_version", str(current_index_version))
     resolver = (
         paper_index_resolver_from_session_factory(session_factory)
         if session_factory is not None
@@ -1410,7 +1704,7 @@ def harness_from_services(
         validator=None if retrieval_only else rag.validator,
         paper_index_resolver=resolver,
         retrieval_limit=retrieval_limit,
-        metadata=metadata,
+        metadata=run_metadata,
     )
 
 
@@ -1452,9 +1746,59 @@ def main(argv: Sequence[str] | None = None) -> int:
         from app.db import create_engine_and_session_factory
         from app.providers import build_app_services
 
+        from rag.embeddings import (
+            MINILM_DIMENSION,
+            MINILM_MODEL_NAME,
+            MINILM_MODEL_REVISION,
+            MiniLMEmbedder,
+        )
+
         settings = get_settings()
         services = build_app_services(settings)
-        _, session_factory = create_engine_and_session_factory(settings.database_url)
+        engine, session_factory = create_engine_and_session_factory(
+            settings.database_url
+        )
+        embedder = services.rag.retriever.embedder
+        if not isinstance(embedder, MiniLMEmbedder):
+            raise RuntimeError(
+                "Live evaluation requires the configured MiniLMEmbedder; "
+                "refusing fallback embeddings"
+            )
+        if (
+            embedder.model_name != MINILM_MODEL_NAME
+            or embedder.revision != MINILM_MODEL_REVISION
+        ):
+            raise RuntimeError(
+                "Live evaluation requires the pinned all-MiniLM-L6-v2 revision"
+            )
+        if embedder.dimension != MINILM_DIMENSION or not embedder.normalized:
+            raise RuntimeError(
+                "Live evaluation requires normalized 384-dimensional embeddings"
+            )
+        with engine.connect() as connection:
+            postgres_version = str(
+                connection.exec_driver_sql("SELECT version()").scalar()
+            )
+            pgvector_version = connection.exec_driver_sql(
+                "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+            ).scalar()
+            hnsw_present = bool(
+                connection.exec_driver_sql(
+                    "SELECT EXISTS (SELECT 1 FROM pg_indexes "
+                    "WHERE indexdef ILIKE '%USING hnsw%')"
+                ).scalar()
+            )
+        if hnsw_present:
+            raise RuntimeError(
+                "Exact baseline evaluation requires a database without an HNSW index"
+            )
+        dataset_bytes = Path(args.cases).read_bytes()
+        dataset_document = json.loads(dataset_bytes)
+        dataset_version = (
+            dataset_document.get("dataset_version", "unspecified")
+            if isinstance(dataset_document, Mapping)
+            else "unspecified"
+        )
         metadata = {
             "provider": settings.llm_provider,
             "model": settings.llm_model,
@@ -1462,6 +1806,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             "prompt_version": settings.prompt_version,
             "embedding_model": settings.embedding_model,
             "chunking_version": settings.chunking_version,
+            "embedding_revision": embedder.revision,
+            "embedding_dimensions": embedder.dimension,
+            "embedding_normalized": embedder.normalized,
+            "retrieval_mode": "exact_cosine_postgres",
+            "retrieval_limit": args.retrieval_limit,
+            "retriever_candidate_pool_factor": 4,
+            "candidate_limit": args.retrieval_limit * 4,
+            "postgres_version": postgres_version,
+            "pgvector_version": pgvector_version,
+            "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+            "dataset_version": dataset_version,
+            "evaluation_timestamp_utc": time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
+            ),
         }
         harness = harness_from_services(
             services,

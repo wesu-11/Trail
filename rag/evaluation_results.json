@@ -1,0 +1,5006 @@
+{
+  "metadata": {
+    "evaluation_mode": "live_read_only_retrieval",
+    "embedding_model": "all-MiniLM-L6-v2",
+    "embedding_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "embedding_dimensions": 384,
+    "embedding_normalized": true,
+    "chunking_version": "v4",
+    "index_version": "all-MiniLM-L6-v2__rev-1110a243fdf4706b3f48f1d95db1a4f5529b4d41__dim384__norm-true__chunk-v4__textnorm-v1__input-plain-text",
+    "retrieval_mode": "exact_cosine_postgres_no_hnsw",
+    "retrieval_limit": 10,
+    "candidate_limit": 40,
+    "retriever_candidate_pool_factor": 4,
+    "paper_filter": "one resolved paper per case",
+    "session_filter": "owning disposable session",
+    "postgres_version": "PostgreSQL 18.7 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 16.2.1 20260810, 64-bit",
+    "pgvector_version": "1.0.0",
+    "dataset_version": "task5-provisional-v2",
+    "dataset_sha256": "c8e51c7a502d597a20269815882e56ba3259e8a706776ec5c5cfbf1e34de29fe",
+    "evaluation_timestamp_utc": "2026-12-17T15:39:18Z",
+    "annotation_policy": "needs_review labels excluded from metrics",
+    "abstention_evaluation": "unavailable; retrieval-only run",
+    "latency_scope": "paper resolution + query embedding + exact PostgreSQL retrieval + provisional source-span mapping"
+  },
+  "summary": {
+    "total_cases": 36,
+    "evaluated_cases": 36,
+    "cases_with_relevance_judgments": 0,
+    "provisional_candidate_judgments": 36,
+    "provisional_candidate_hits_in_retrieval": 32,
+    "provisional_candidate_hit_rate": 0.8888888888888888,
+    "cases_with_human_evidence": 0,
+    "answerable_cases": 36,
+    "unanswerable_cases": 0,
+    "answerability_review_cases": 0,
+    "retrieval_error_cases": 0,
+    "generation_error_cases": 0,
+    "error_cases": 0,
+    "recall_at_5": null,
+    "recall_at_10": null,
+    "precision_at_5": null,
+    "precision_at_10": null,
+    "mrr": null,
+    "ndcg": null,
+    "ndcg_at_5": null,
+    "ndcg_at_10": null,
+    "citations_attempted": 0,
+    "citations_valid": 0,
+    "citation_validity": null,
+    "claims_attempted": 0,
+    "claims_verified": 0,
+    "claims_human_supported": 0,
+    "claim_support": null,
+    "claim_support_rate": null,
+    "claim_support_method": "mechanical_or_validator_verified",
+    "mechanical_claim_support": null,
+    "human_evidence_total": 0,
+    "human_evidence_matched": 0,
+    "human_evidence_coverage": null,
+    "relevant_evidence_coverage": null,
+    "abstention_evaluated_cases": 0,
+    "correct_abstentions": 0,
+    "false_abstentions": 0,
+    "correct_abstention_rate": null,
+    "false_abstention_rate": null,
+    "abstention_precision": null,
+    "abstention_rate": null,
+    "abstention_accuracy": null,
+    "coverage": null,
+    "latency_ms_p50": 31.739,
+    "latency_ms_p95": 42.829
+  },
+  "cases": [
+    {
+      "case_id": "2401.00001-01",
+      "paper_id": "2401.00001",
+      "question": "How does the paper define the return difference between the top and bottom three sectors?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "081d4056-6d33-4a0c-b4b6-f2605de9cfc6",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+        "3d382672-8c46-42ff-a403-71ba2fa9d060",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+        "23325621-3966-4baf-b64d-ca034c13ef5e"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 1,
+          "score": 0.43837618827819824,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 2,
+          "score": 0.41018933593098383,
+          "char_start": 2029,
+          "char_end": 3231
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 3,
+          "score": 0.3892934322357178,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "081d4056-6d33-4a0c-b4b6-f2605de9cfc6",
+          "rank": 4,
+          "score": 0.37095582485198975,
+          "char_start": 18396,
+          "char_end": 19466
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 5,
+          "score": 0.3709032314477432,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+          "rank": 6,
+          "score": 0.3707941549543057,
+          "char_start": 4813,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "3d382672-8c46-42ff-a403-71ba2fa9d060",
+          "rank": 7,
+          "score": 0.35139111570172876,
+          "char_start": 11417,
+          "char_end": 12051
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 8,
+          "score": 0.34480202198028564,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+          "rank": 9,
+          "score": 0.3397749662399292,
+          "char_start": 12069,
+          "char_end": 13281
+        },
+        {
+          "chunk_id": "23325621-3966-4baf-b64d-ca034c13ef5e",
+          "rank": 10,
+          "score": 0.338567316532135,
+          "char_start": 24702,
+          "char_end": 25450
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 2939,
+          "source_char_end": 3056,
+          "matched_chunk_ids": [
+            "152465f9-59c4-4c4a-a654-3b18569fa0b5"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 2939,
+          "source_char_end": 3056,
+          "chunk_ids": [
+            "152465f9-59c4-4c4a-a654-3b18569fa0b5"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 5006.904,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-02",
+      "paper_id": "2401.00001",
+      "question": "What quarterly mean, median, and standard deviation does the paper report for return difference?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+        "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+        "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+        "23325621-3966-4baf-b64d-ca034c13ef5e",
+        "081d4056-6d33-4a0c-b4b6-f2605de9cfc6",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 1,
+          "score": 0.5819395433700367,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 2,
+          "score": 0.37397057569202397,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 3,
+          "score": 0.36148945322695725,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 4,
+          "score": 0.3612791763211278,
+          "char_start": 2029,
+          "char_end": 3231
+        },
+        {
+          "chunk_id": "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+          "rank": 5,
+          "score": 0.34959362895507873,
+          "char_start": 13281,
+          "char_end": 14131
+        },
+        {
+          "chunk_id": "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+          "rank": 6,
+          "score": 0.342884281701787,
+          "char_start": 12069,
+          "char_end": 13281
+        },
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 7,
+          "score": 0.32470724140872265,
+          "char_start": 15760,
+          "char_end": 16953
+        },
+        {
+          "chunk_id": "23325621-3966-4baf-b64d-ca034c13ef5e",
+          "rank": 8,
+          "score": 0.3217882918245625,
+          "char_start": 24702,
+          "char_end": 25450
+        },
+        {
+          "chunk_id": "081d4056-6d33-4a0c-b4b6-f2605de9cfc6",
+          "rank": 9,
+          "score": 0.3209034311232912,
+          "char_start": 18396,
+          "char_end": 19466
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 10,
+          "score": 0.3122821860145225,
+          "char_start": 6733,
+          "char_end": 7084
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 3133,
+          "source_char_end": 3271,
+          "matched_chunk_ids": [
+            "1e32a0ae-b721-481e-9834-74b80a7572b7",
+            "152465f9-59c4-4c4a-a654-3b18569fa0b5"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 3133,
+          "source_char_end": 3271,
+          "chunk_ids": [
+            "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+            "1e32a0ae-b721-481e-9834-74b80a7572b7"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 31.828,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-03",
+      "paper_id": "2401.00001",
+      "question": "What observation underlies the momentum premium?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+        "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+        "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+        "51f49941-ceba-4038-8a55-72e913177a6c",
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+        "9f7ddf50-287d-4ace-bf5a-fe02bc348568",
+        "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+        "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+          "rank": 1,
+          "score": 0.7705920338630676,
+          "char_start": 3498,
+          "char_end": 3967
+        },
+        {
+          "chunk_id": "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+          "rank": 2,
+          "score": 0.45928895473480225,
+          "char_start": 6034,
+          "char_end": 6304
+        },
+        {
+          "chunk_id": "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+          "rank": 3,
+          "score": 0.3970816135406494,
+          "char_start": 3994,
+          "char_end": 4781
+        },
+        {
+          "chunk_id": "51f49941-ceba-4038-8a55-72e913177a6c",
+          "rank": 4,
+          "score": 0.3961646556854248,
+          "char_start": 6349,
+          "char_end": 6706
+        },
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 5,
+          "score": 0.3738116697185243,
+          "char_start": 8314,
+          "char_end": 9482
+        },
+        {
+          "chunk_id": "9f7ddf50-287d-4ace-bf5a-fe02bc348568",
+          "rank": 6,
+          "score": 0.2933104336261749,
+          "char_start": 15356,
+          "char_end": 15720
+        },
+        {
+          "chunk_id": "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+          "rank": 7,
+          "score": 0.29078338797191505,
+          "char_start": 10616,
+          "char_end": 11397
+        },
+        {
+          "chunk_id": "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+          "rank": 8,
+          "score": 0.285788663798233,
+          "char_start": 13281,
+          "char_end": 14131
+        },
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 9,
+          "score": 0.26438388056947415,
+          "char_start": 15760,
+          "char_end": 16953
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 10,
+          "score": 0.2641000590264766,
+          "char_start": 172,
+          "char_end": 1112
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 3607,
+          "source_char_end": 3738,
+          "matched_chunk_ids": [
+            "1a2f8f47-c1fd-4243-82d9-91e163fc5aac"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 3607,
+          "source_char_end": 3738,
+          "chunk_ids": [
+            "1a2f8f47-c1fd-4243-82d9-91e163fc5aac"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 27.17,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-04",
+      "paper_id": "2401.00001",
+      "question": "How does the paper construct its momentum factors?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+        "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+        "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+        "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15",
+        "51f49941-ceba-4038-8a55-72e913177a6c",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "b769424c-e555-4238-9cf9-2bdf5279e317",
+        "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+          "rank": 1,
+          "score": 0.4550047354401572,
+          "char_start": 6034,
+          "char_end": 6304
+        },
+        {
+          "chunk_id": "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+          "rank": 2,
+          "score": 0.44362355600665704,
+          "char_start": 3498,
+          "char_end": 3967
+        },
+        {
+          "chunk_id": "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+          "rank": 3,
+          "score": 0.3606430995655985,
+          "char_start": 3994,
+          "char_end": 4781
+        },
+        {
+          "chunk_id": "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+          "rank": 4,
+          "score": 0.3346081872401194,
+          "char_start": 4813,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 5,
+          "score": 0.33380429941999146,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15",
+          "rank": 6,
+          "score": 0.2781333542426432,
+          "char_start": 19410,
+          "char_end": 19790
+        },
+        {
+          "chunk_id": "51f49941-ceba-4038-8a55-72e913177a6c",
+          "rank": 7,
+          "score": 0.2608020681381843,
+          "char_start": 6349,
+          "char_end": 6706
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 8,
+          "score": 0.2534443215562202,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "b769424c-e555-4238-9cf9-2bdf5279e317",
+          "rank": 9,
+          "score": 0.2188976341814517,
+          "char_start": 22479,
+          "char_end": 22546
+        },
+        {
+          "chunk_id": "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+          "rank": 10,
+          "score": 0.1936585547429761,
+          "char_start": 7907,
+          "char_end": 8300
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 4145,
+          "source_char_end": 4275,
+          "matched_chunk_ids": [
+            "1edb3f0d-1bca-4665-9c2a-11812b875d23"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 4145,
+          "source_char_end": 4275,
+          "chunk_ids": [
+            "1edb3f0d-1bca-4665-9c2a-11812b875d23"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 28.572,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-05",
+      "paper_id": "2401.00001",
+      "question": "What maximum annual return and Sharpe ratio does the paper report for MOM 7M?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "d7412090-4b37-4335-a2ac-d6858f6f5476",
+        "fc3f78c9-20d9-477a-8145-cd41d5d5bc7a",
+        "050209b3-6c04-4451-80ef-08ade232801b",
+        "23325621-3966-4baf-b64d-ca034c13ef5e",
+        "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "d7412090-4b37-4335-a2ac-d6858f6f5476",
+          "rank": 1,
+          "score": 0.8450594636762477,
+          "char_start": 5767,
+          "char_end": 6034
+        },
+        {
+          "chunk_id": "fc3f78c9-20d9-477a-8145-cd41d5d5bc7a",
+          "rank": 2,
+          "score": 0.5413336753845215,
+          "char_start": 5123,
+          "char_end": 5767
+        },
+        {
+          "chunk_id": "050209b3-6c04-4451-80ef-08ade232801b",
+          "rank": 3,
+          "score": 0.4785330891609192,
+          "char_start": 7116,
+          "char_end": 7883
+        },
+        {
+          "chunk_id": "23325621-3966-4baf-b64d-ca034c13ef5e",
+          "rank": 4,
+          "score": 0.4175783097743988,
+          "char_start": 24702,
+          "char_end": 25450
+        },
+        {
+          "chunk_id": "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+          "rank": 5,
+          "score": 0.38854461908340454,
+          "char_start": 3994,
+          "char_end": 4781
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 6,
+          "score": 0.35594698786735535,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 7,
+          "score": 0.2971142828464508,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 8,
+          "score": 0.2933284640312195,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+          "rank": 9,
+          "score": 0.2834392319059835,
+          "char_start": 4813,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 10,
+          "score": 0.28086478824229366,
+          "char_start": 2029,
+          "char_end": 3231
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 5961,
+          "source_char_end": 6087,
+          "matched_chunk_ids": [
+            "d7412090-4b37-4335-a2ac-d6858f6f5476"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 5961,
+          "source_char_end": 6087,
+          "chunk_ids": [
+            "d7412090-4b37-4335-a2ac-d6858f6f5476",
+            "0509ee0f-bdb5-4ee0-9c60-dae4804374a5"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 28.61,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-06",
+      "paper_id": "2401.00001",
+      "question": "What is the short-term reversion factor based on?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "51f49941-ceba-4038-8a55-72e913177a6c",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+        "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15",
+        "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "51f49941-ceba-4038-8a55-72e913177a6c",
+          "rank": 1,
+          "score": 0.71505205124927,
+          "char_start": 6349,
+          "char_end": 6706
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 2,
+          "score": 0.6574616228021171,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+          "rank": 3,
+          "score": 0.6196560036931051,
+          "char_start": 6034,
+          "char_end": 6304
+        },
+        {
+          "chunk_id": "1edb3f0d-1bca-4665-9c2a-11812b875d23",
+          "rank": 4,
+          "score": 0.498799770998942,
+          "char_start": 3994,
+          "char_end": 4781
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 5,
+          "score": 0.35511976480484253,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15",
+          "rank": 6,
+          "score": 0.33511549234390503,
+          "char_start": 19410,
+          "char_end": 19790
+        },
+        {
+          "chunk_id": "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+          "rank": 7,
+          "score": 0.31450486183166726,
+          "char_start": 4813,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 8,
+          "score": 0.26178966532884074,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 9,
+          "score": 0.24842573692952064,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 10,
+          "score": 0.22805003821849978,
+          "char_start": 8314,
+          "char_end": 9482
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 6349,
+          "source_char_end": 6484,
+          "matched_chunk_ids": [
+            "51f49941-ceba-4038-8a55-72e913177a6c"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6349,
+          "source_char_end": 6484,
+          "chunk_ids": [
+            "51f49941-ceba-4038-8a55-72e913177a6c"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 34.511,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-07",
+      "paper_id": "2401.00001",
+      "question": "Why is P/E used in relative valuation?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+        "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+        "786fa342-5e0f-4a11-923b-31059d3e60f9",
+        "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+        "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+        "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 1,
+          "score": 0.6423396681344719,
+          "char_start": 8314,
+          "char_end": 9482
+        },
+        {
+          "chunk_id": "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+          "rank": 2,
+          "score": 0.5430963907780424,
+          "char_start": 10616,
+          "char_end": 11397
+        },
+        {
+          "chunk_id": "786fa342-5e0f-4a11-923b-31059d3e60f9",
+          "rank": 3,
+          "score": 0.5040461716624405,
+          "char_start": 9496,
+          "char_end": 10083
+        },
+        {
+          "chunk_id": "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+          "rank": 4,
+          "score": 0.386868953704834,
+          "char_start": 10097,
+          "char_end": 10591
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 5,
+          "score": 0.32891982793807983,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 6,
+          "score": 0.28364666895310253,
+          "char_start": 15760,
+          "char_end": 16953
+        },
+        {
+          "chunk_id": "0509ee0f-bdb5-4ee0-9c60-dae4804374a5",
+          "rank": 7,
+          "score": 0.2577916085720062,
+          "char_start": 6034,
+          "char_end": 6304
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 8,
+          "score": 0.24338588118553162,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+          "rank": 9,
+          "score": 0.2430105209350586,
+          "char_start": 3498,
+          "char_end": 3967
+        },
+        {
+          "chunk_id": "32ae5b6b-d53c-4ae2-b041-2f0ef0ac2d15",
+          "rank": 10,
+          "score": 0.2173517663865232,
+          "char_start": 19410,
+          "char_end": 19790
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 8318,
+          "source_char_end": 8458,
+          "matched_chunk_ids": [
+            "985da6c7-5802-4c1b-9411-ba66a5c6c681"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8318,
+          "source_char_end": 8458,
+          "chunk_ids": [
+            "985da6c7-5802-4c1b-9411-ba66a5c6c681"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 33.081,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-08",
+      "paper_id": "2401.00001",
+      "question": "Which sectors have higher P/E ratios in the reported comparison?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "786fa342-5e0f-4a11-923b-31059d3e60f9",
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+        "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "050209b3-6c04-4451-80ef-08ade232801b",
+        "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "786fa342-5e0f-4a11-923b-31059d3e60f9",
+          "rank": 1,
+          "score": 0.7075906570201733,
+          "char_start": 9496,
+          "char_end": 10083
+        },
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 2,
+          "score": 0.6680573422874616,
+          "char_start": 8314,
+          "char_end": 9482
+        },
+        {
+          "chunk_id": "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+          "rank": 3,
+          "score": 0.5913415198718606,
+          "char_start": 10616,
+          "char_end": 11397
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 4,
+          "score": 0.5204364061355591,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 5,
+          "score": 0.519440441164945,
+          "char_start": 2029,
+          "char_end": 3231
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 6,
+          "score": 0.517427921295166,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+          "rank": 7,
+          "score": 0.504239559173584,
+          "char_start": 10097,
+          "char_end": 10591
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 8,
+          "score": 0.49155884981155396,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "050209b3-6c04-4451-80ef-08ade232801b",
+          "rank": 9,
+          "score": 0.470444917678833,
+          "char_start": 7116,
+          "char_end": 7883
+        },
+        {
+          "chunk_id": "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+          "rank": 10,
+          "score": 0.4502436846349436,
+          "char_start": 7907,
+          "char_end": 8300
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 8687,
+          "source_char_end": 8812,
+          "matched_chunk_ids": [
+            "985da6c7-5802-4c1b-9411-ba66a5c6c681"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8687,
+          "source_char_end": 8812,
+          "chunk_ids": [
+            "985da6c7-5802-4c1b-9411-ba66a5c6c681"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 31.739,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-09",
+      "paper_id": "2401.00001",
+      "question": "How does the paper describe EV/Sales?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+        "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "c16c30e7-dff6-4f6e-8ff1-e2ca474fdf35",
+        "085e0e64-177b-4841-8df4-d5de8efd561f",
+        "786fa342-5e0f-4a11-923b-31059d3e60f9",
+        "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "5dfc5689-376f-4134-ade0-9c7ea40fb762",
+          "rank": 1,
+          "score": 0.5935974605563372,
+          "char_start": 10097,
+          "char_end": 10591
+        },
+        {
+          "chunk_id": "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+          "rank": 2,
+          "score": 0.4513135937487621,
+          "char_start": 10616,
+          "char_end": 11397
+        },
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 3,
+          "score": 0.3730663586140237,
+          "char_start": 8314,
+          "char_end": 9482
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 4,
+          "score": 0.3717610392855386,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 5,
+          "score": 0.3252222448322504,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 6,
+          "score": 0.276889052761908,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "c16c30e7-dff6-4f6e-8ff1-e2ca474fdf35",
+          "rank": 7,
+          "score": 0.27664370358400925,
+          "char_start": 1128,
+          "char_end": 1984
+        },
+        {
+          "chunk_id": "085e0e64-177b-4841-8df4-d5de8efd561f",
+          "rank": 8,
+          "score": 0.275307898940933,
+          "char_start": 5068,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "786fa342-5e0f-4a11-923b-31059d3e60f9",
+          "rank": 9,
+          "score": 0.27176017670151453,
+          "char_start": 9496,
+          "char_end": 10083
+        },
+        {
+          "chunk_id": "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+          "rank": 10,
+          "score": 0.26817793819106783,
+          "char_start": 7907,
+          "char_end": 8300
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 10097,
+          "source_char_end": 10224,
+          "matched_chunk_ids": [
+            "5dfc5689-376f-4134-ade0-9c7ea40fb762"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10097,
+          "source_char_end": 10224,
+          "chunk_ids": [
+            "5dfc5689-376f-4134-ade0-9c7ea40fb762"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 29.123,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-10",
+      "paper_id": "2401.00001",
+      "question": "What does dividend yield measure?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "3d382672-8c46-42ff-a403-71ba2fa9d060",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+        "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+        "b769424c-e555-4238-9cf9-2bdf5279e317",
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+        "786fa342-5e0f-4a11-923b-31059d3e60f9",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "3d382672-8c46-42ff-a403-71ba2fa9d060",
+          "rank": 1,
+          "score": 0.6828426907752353,
+          "char_start": 11417,
+          "char_end": 12051
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 2,
+          "score": 0.3882944948497722,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+          "rank": 3,
+          "score": 0.34785664988418574,
+          "char_start": 7907,
+          "char_end": 8300
+        },
+        {
+          "chunk_id": "985da6c7-5802-4c1b-9411-ba66a5c6c681",
+          "rank": 4,
+          "score": 0.3357507386356158,
+          "char_start": 8314,
+          "char_end": 9482
+        },
+        {
+          "chunk_id": "b769424c-e555-4238-9cf9-2bdf5279e317",
+          "rank": 5,
+          "score": 0.3196414518570041,
+          "char_start": 22479,
+          "char_end": 22546
+        },
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 6,
+          "score": 0.3171898344528895,
+          "char_start": 15760,
+          "char_end": 16953
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 7,
+          "score": 0.3121357076087178,
+          "char_start": 2029,
+          "char_end": 3231
+        },
+        {
+          "chunk_id": "786fa342-5e0f-4a11-923b-31059d3e60f9",
+          "rank": 8,
+          "score": 0.31082032258389514,
+          "char_start": 9496,
+          "char_end": 10083
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 9,
+          "score": 0.3082243800163269,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 10,
+          "score": 0.3028545379638672,
+          "char_start": 3231,
+          "char_end": 3447
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 11417,
+          "source_char_end": 11550,
+          "matched_chunk_ids": [
+            "3d382672-8c46-42ff-a403-71ba2fa9d060"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 11417,
+          "source_char_end": 11550,
+          "chunk_ids": [
+            "3d382672-8c46-42ff-a403-71ba2fa9d060"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 26.229,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-11",
+      "paper_id": "2401.00001",
+      "question": "Which sectors are reported among the top three in gross margin?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+        "ff582b1c-ee6c-4258-84e0-37301a97d850",
+        "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+        "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+        "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "c16c30e7-dff6-4f6e-8ff1-e2ca474fdf35",
+        "1e32a0ae-b721-481e-9834-74b80a7572b7",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "cefdc760-57ac-4a97-aafa-0c9aaed22a6f",
+          "rank": 1,
+          "score": 0.7266940474510193,
+          "char_start": 12069,
+          "char_end": 13281
+        },
+        {
+          "chunk_id": "ff582b1c-ee6c-4258-84e0-37301a97d850",
+          "rank": 2,
+          "score": 0.6077536344528198,
+          "char_start": 14170,
+          "char_end": 15356
+        },
+        {
+          "chunk_id": "152465f9-59c4-4c4a-a654-3b18569fa0b5",
+          "rank": 3,
+          "score": 0.5684088725800004,
+          "char_start": 2029,
+          "char_end": 3231
+        },
+        {
+          "chunk_id": "e2dc1887-cbb4-4abc-a64d-7402b51004b8",
+          "rank": 4,
+          "score": 0.5586656498511332,
+          "char_start": 13281,
+          "char_end": 14131
+        },
+        {
+          "chunk_id": "e73f2ef7-321a-4e0d-b150-ec0e7ff67b8a",
+          "rank": 5,
+          "score": 0.49885413057481554,
+          "char_start": 7907,
+          "char_end": 8300
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 6,
+          "score": 0.48304188352573696,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "c16c30e7-dff6-4f6e-8ff1-e2ca474fdf35",
+          "rank": 7,
+          "score": 0.4581204081701997,
+          "char_start": 1128,
+          "char_end": 1984
+        },
+        {
+          "chunk_id": "1e32a0ae-b721-481e-9834-74b80a7572b7",
+          "rank": 8,
+          "score": 0.4571865499019623,
+          "char_start": 3231,
+          "char_end": 3447
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 9,
+          "score": 0.4556150734424591,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 10,
+          "score": 0.43690741814286804,
+          "char_start": 15760,
+          "char_end": 16953
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 12950,
+          "source_char_end": 13099,
+          "matched_chunk_ids": [
+            "cefdc760-57ac-4a97-aafa-0c9aaed22a6f"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 12950,
+          "source_char_end": 13099,
+          "chunk_ids": [
+            "cefdc760-57ac-4a97-aafa-0c9aaed22a6f"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 32.243,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2401.00001-12",
+      "paper_id": "2401.00001",
+      "question": "How are ROE and ROA defined in the paper?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+        "3b44842c-c318-4ac3-8b74-803a35c565ba",
+        "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+        "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+        "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+        "b769424c-e555-4238-9cf9-2bdf5279e317",
+        "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+        "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+        "786fa342-5e0f-4a11-923b-31059d3e60f9",
+        "51f49941-ceba-4038-8a55-72e913177a6c"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "2da1078a-dc4e-456d-8d7d-f6b84e36747d",
+          "rank": 1,
+          "score": 0.49544644410056893,
+          "char_start": 15760,
+          "char_end": 16953
+        },
+        {
+          "chunk_id": "3b44842c-c318-4ac3-8b74-803a35c565ba",
+          "rank": 2,
+          "score": 0.3496417701244354,
+          "char_start": 16847,
+          "char_end": 18105
+        },
+        {
+          "chunk_id": "800a9c3a-2a3c-4ebb-8cdd-1eeba406c231",
+          "rank": 3,
+          "score": 0.21174079407806468,
+          "char_start": 10616,
+          "char_end": 11397
+        },
+        {
+          "chunk_id": "5d84255b-ac17-4c92-bd82-6bf2ce96f97a",
+          "rank": 4,
+          "score": 0.20798656594833376,
+          "char_start": 172,
+          "char_end": 1112
+        },
+        {
+          "chunk_id": "27c2fc63-d56b-41a2-8579-f97a2ea2daa6",
+          "rank": 5,
+          "score": 0.2034970223903656,
+          "char_start": 6733,
+          "char_end": 7084
+        },
+        {
+          "chunk_id": "b769424c-e555-4238-9cf9-2bdf5279e317",
+          "rank": 6,
+          "score": 0.202604997002781,
+          "char_start": 22479,
+          "char_end": 22546
+        },
+        {
+          "chunk_id": "d0f35fc7-21c3-43c1-b647-6df018df1e3d",
+          "rank": 7,
+          "score": 0.1641338220754971,
+          "char_start": 4813,
+          "char_end": 5123
+        },
+        {
+          "chunk_id": "1a2f8f47-c1fd-4243-82d9-91e163fc5aac",
+          "rank": 8,
+          "score": 0.15685665607452393,
+          "char_start": 3498,
+          "char_end": 3967
+        },
+        {
+          "chunk_id": "786fa342-5e0f-4a11-923b-31059d3e60f9",
+          "rank": 9,
+          "score": 0.15418282722337118,
+          "char_start": 9496,
+          "char_end": 10083
+        },
+        {
+          "chunk_id": "51f49941-ceba-4038-8a55-72e913177a6c",
+          "rank": 10,
+          "score": 0.15090319514274597,
+          "char_start": 6349,
+          "char_end": 6706
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 15990,
+          "source_char_end": 16118,
+          "matched_chunk_ids": [
+            "2da1078a-dc4e-456d-8d7d-f6b84e36747d"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15990,
+          "source_char_end": 16118,
+          "chunk_ids": [
+            "2da1078a-dc4e-456d-8d7d-f6b84e36747d"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 32.715,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-01",
+      "paper_id": "2504.01346",
+      "question": "What three components make up a table in the paper’s table corpus?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "c319a293-ee8d-469a-9375-6071dc782733",
+        "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+        "76766157-721f-4e7c-b2fd-0b049669867d",
+        "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+        "582a12be-6610-4417-a4e7-04c79480f83e",
+        "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+        "13c19b97-6062-4623-831c-677a0975b198",
+        "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+        "bcce8b96-02b0-4de2-b726-176e46e199f9",
+        "838694b1-3e52-47a2-8c36-fb756c837db8"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "c319a293-ee8d-469a-9375-6071dc782733",
+          "rank": 1,
+          "score": 0.6058869903582627,
+          "char_start": 6732,
+          "char_end": 7761
+        },
+        {
+          "chunk_id": "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+          "rank": 2,
+          "score": 0.5552264451980631,
+          "char_start": 11399,
+          "char_end": 12355
+        },
+        {
+          "chunk_id": "76766157-721f-4e7c-b2fd-0b049669867d",
+          "rank": 3,
+          "score": 0.531874688379449,
+          "char_start": 9488,
+          "char_end": 10454
+        },
+        {
+          "chunk_id": "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+          "rank": 4,
+          "score": 0.5146995186805762,
+          "char_start": 22887,
+          "char_end": 23153
+        },
+        {
+          "chunk_id": "582a12be-6610-4417-a4e7-04c79480f83e",
+          "rank": 5,
+          "score": 0.4909929920426598,
+          "char_start": 16590,
+          "char_end": 17407
+        },
+        {
+          "chunk_id": "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+          "rank": 6,
+          "score": 0.482867687940601,
+          "char_start": 35492,
+          "char_end": 35921
+        },
+        {
+          "chunk_id": "13c19b97-6062-4623-831c-677a0975b198",
+          "rank": 7,
+          "score": 0.47962296009064054,
+          "char_start": 10454,
+          "char_end": 11399
+        },
+        {
+          "chunk_id": "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+          "rank": 8,
+          "score": 0.47874650232473115,
+          "char_start": 60033,
+          "char_end": 61322
+        },
+        {
+          "chunk_id": "bcce8b96-02b0-4de2-b726-176e46e199f9",
+          "rank": 9,
+          "score": 0.4774818393566417,
+          "char_start": 34739,
+          "char_end": 35478
+        },
+        {
+          "chunk_id": "838694b1-3e52-47a2-8c36-fb756c837db8",
+          "rank": 10,
+          "score": 0.4721567316148725,
+          "char_start": 21084,
+          "char_end": 21910
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 6906,
+          "source_char_end": 7018,
+          "matched_chunk_ids": [
+            "c319a293-ee8d-469a-9375-6071dc782733"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6906,
+          "source_char_end": 7018,
+          "chunk_ids": [
+            "c319a293-ee8d-469a-9375-6071dc782733"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 37.506,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-02",
+      "paper_id": "2504.01346",
+      "question": "What is the purpose of table linearization?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "76766157-721f-4e7c-b2fd-0b049669867d",
+        "13c19b97-6062-4623-831c-677a0975b198",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+        "838694b1-3e52-47a2-8c36-fb756c837db8",
+        "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+        "bcce8b96-02b0-4de2-b726-176e46e199f9",
+        "27802358-cf7c-4342-bee4-13085185b100",
+        "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+        "c319a293-ee8d-469a-9375-6071dc782733"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "76766157-721f-4e7c-b2fd-0b049669867d",
+          "rank": 1,
+          "score": 0.502994179725647,
+          "char_start": 9488,
+          "char_end": 10454
+        },
+        {
+          "chunk_id": "13c19b97-6062-4623-831c-677a0975b198",
+          "rank": 2,
+          "score": 0.4559492793113431,
+          "char_start": 10454,
+          "char_end": 11399
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 3,
+          "score": 0.41357263922691345,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+          "rank": 4,
+          "score": 0.3997284531755184,
+          "char_start": 66520,
+          "char_end": 66613
+        },
+        {
+          "chunk_id": "838694b1-3e52-47a2-8c36-fb756c837db8",
+          "rank": 5,
+          "score": 0.39339664578437805,
+          "char_start": 21084,
+          "char_end": 21910
+        },
+        {
+          "chunk_id": "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+          "rank": 6,
+          "score": 0.3683183193206787,
+          "char_start": 20258,
+          "char_end": 21163
+        },
+        {
+          "chunk_id": "bcce8b96-02b0-4de2-b726-176e46e199f9",
+          "rank": 7,
+          "score": 0.36590295230763936,
+          "char_start": 34739,
+          "char_end": 35478
+        },
+        {
+          "chunk_id": "27802358-cf7c-4342-bee4-13085185b100",
+          "rank": 8,
+          "score": 0.35876011848449707,
+          "char_start": 65400,
+          "char_end": 66456
+        },
+        {
+          "chunk_id": "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+          "rank": 9,
+          "score": 0.35426790390802065,
+          "char_start": 11399,
+          "char_end": 12355
+        },
+        {
+          "chunk_id": "c319a293-ee8d-469a-9375-6071dc782733",
+          "rank": 10,
+          "score": 0.34896729436419305,
+          "char_start": 6732,
+          "char_end": 7761
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 10074,
+          "source_char_end": 10193,
+          "matched_chunk_ids": [
+            "76766157-721f-4e7c-b2fd-0b049669867d"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10074,
+          "source_char_end": 10193,
+          "chunk_ids": [
+            "76766157-721f-4e7c-b2fd-0b049669867d"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 40.56,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-03",
+      "paper_id": "2504.01346",
+      "question": "How are table captions and column headers represented during linearization?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "13c19b97-6062-4623-831c-677a0975b198",
+        "76766157-721f-4e7c-b2fd-0b049669867d",
+        "c319a293-ee8d-469a-9375-6071dc782733",
+        "838694b1-3e52-47a2-8c36-fb756c837db8",
+        "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+        "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+        "149f33be-54ba-4580-92c0-4be1542d0fed",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "27802358-cf7c-4342-bee4-13085185b100",
+        "bcce8b96-02b0-4de2-b726-176e46e199f9"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "13c19b97-6062-4623-831c-677a0975b198",
+          "rank": 1,
+          "score": 0.491455764087692,
+          "char_start": 10454,
+          "char_end": 11399
+        },
+        {
+          "chunk_id": "76766157-721f-4e7c-b2fd-0b049669867d",
+          "rank": 2,
+          "score": 0.45611196756362915,
+          "char_start": 9488,
+          "char_end": 10454
+        },
+        {
+          "chunk_id": "c319a293-ee8d-469a-9375-6071dc782733",
+          "rank": 3,
+          "score": 0.4253242440618351,
+          "char_start": 6732,
+          "char_end": 7761
+        },
+        {
+          "chunk_id": "838694b1-3e52-47a2-8c36-fb756c837db8",
+          "rank": 4,
+          "score": 0.40817683935165405,
+          "char_start": 21084,
+          "char_end": 21910
+        },
+        {
+          "chunk_id": "17bf53a9-0e2b-44b5-839a-c0e5474aeebb",
+          "rank": 5,
+          "score": 0.3596923136894523,
+          "char_start": 11399,
+          "char_end": 12355
+        },
+        {
+          "chunk_id": "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+          "rank": 6,
+          "score": 0.3546927359883353,
+          "char_start": 66520,
+          "char_end": 66613
+        },
+        {
+          "chunk_id": "149f33be-54ba-4580-92c0-4be1542d0fed",
+          "rank": 7,
+          "score": 0.34391407108819116,
+          "char_start": 54126,
+          "char_end": 54742
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 8,
+          "score": 0.34112250804901123,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "27802358-cf7c-4342-bee4-13085185b100",
+          "rank": 9,
+          "score": 0.33478015661239624,
+          "char_start": 65400,
+          "char_end": 66456
+        },
+        {
+          "chunk_id": "bcce8b96-02b0-4de2-b726-176e46e199f9",
+          "rank": 10,
+          "score": 0.331426789249587,
+          "char_start": 34739,
+          "char_end": 35478
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 10222,
+          "source_char_end": 10360,
+          "matched_chunk_ids": [
+            "76766157-721f-4e7c-b2fd-0b049669867d"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10222,
+          "source_char_end": 10360,
+          "chunk_ids": [
+            "76766157-721f-4e7c-b2fd-0b049669867d"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 41.612,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-04",
+      "paper_id": "2504.01346",
+      "question": "What does the hierarchical memory index organize?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "0d5bf96d-a1a4-4755-80d4-10b5f1f08960",
+        "63200a52-c7dc-421e-a6c7-41a6543d71dc",
+        "84cc4d96-22bd-4a7e-ae78-0fc5d998c889",
+        "e85a3964-f682-48d5-b86d-e210b4908af2",
+        "eb0aaa46-d507-402c-81df-821c52dadf3a",
+        "166f48d0-4385-4c84-93d0-70a8f527f63f",
+        "3510b811-c3e8-4387-993f-cc018a8511b2",
+        "dc3db311-fd55-411f-a09a-494a73d56639",
+        "56d70e7e-8144-4423-8e32-af379350ddcc",
+        "05ea0fc2-6e8d-4328-acda-06112822e762"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "0d5bf96d-a1a4-4755-80d4-10b5f1f08960",
+          "rank": 1,
+          "score": 0.48762139678001404,
+          "char_start": 4052,
+          "char_end": 5175
+        },
+        {
+          "chunk_id": "63200a52-c7dc-421e-a6c7-41a6543d71dc",
+          "rank": 2,
+          "score": 0.38519179821014404,
+          "char_start": 8475,
+          "char_end": 9455
+        },
+        {
+          "chunk_id": "84cc4d96-22bd-4a7e-ae78-0fc5d998c889",
+          "rank": 3,
+          "score": 0.3461079001426697,
+          "char_start": 15641,
+          "char_end": 16407
+        },
+        {
+          "chunk_id": "e85a3964-f682-48d5-b86d-e210b4908af2",
+          "rank": 4,
+          "score": 0.34111870282180945,
+          "char_start": 16407,
+          "char_end": 16563
+        },
+        {
+          "chunk_id": "eb0aaa46-d507-402c-81df-821c52dadf3a",
+          "rank": 5,
+          "score": 0.33916779393957874,
+          "char_start": 12355,
+          "char_end": 12893
+        },
+        {
+          "chunk_id": "166f48d0-4385-4c84-93d0-70a8f527f63f",
+          "rank": 6,
+          "score": 0.32501429319381714,
+          "char_start": 72485,
+          "char_end": 73188
+        },
+        {
+          "chunk_id": "3510b811-c3e8-4387-993f-cc018a8511b2",
+          "rank": 7,
+          "score": 0.3138571083545685,
+          "char_start": 71505,
+          "char_end": 72549
+        },
+        {
+          "chunk_id": "dc3db311-fd55-411f-a09a-494a73d56639",
+          "rank": 8,
+          "score": 0.3110554814338684,
+          "char_start": 12933,
+          "char_end": 13714
+        },
+        {
+          "chunk_id": "56d70e7e-8144-4423-8e32-af379350ddcc",
+          "rank": 9,
+          "score": 0.3095056826170878,
+          "char_start": 14920,
+          "char_end": 15688
+        },
+        {
+          "chunk_id": "05ea0fc2-6e8d-4328-acda-06112822e762",
+          "rank": 10,
+          "score": 0.3000941872596741,
+          "char_start": 32483,
+          "char_end": 33114
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 17,
+          "source_char_end": 142,
+          "matched_chunk_ids": [],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 17,
+          "source_char_end": 142,
+          "chunk_ids": [
+            "f1cfb861-cc99-47c9-9906-1849b19c318f"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 37.862,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-05",
+      "paper_id": "2504.01346",
+      "question": "What is the representative score used to compare?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "149f33be-54ba-4580-92c0-4be1542d0fed",
+        "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+        "e85a3964-f682-48d5-b86d-e210b4908af2",
+        "7dcf771d-c84f-4e7b-931a-26942c4db259",
+        "b0519be7-e823-4e45-84e1-942db35ae3cd",
+        "6f0bfa20-4765-4057-a7d0-103b63f450fa",
+        "9f49078e-097b-4329-9590-df5e8ace8056",
+        "166f48d0-4385-4c84-93d0-70a8f527f63f",
+        "75472664-7839-4c81-adfa-1ee149a81b8b",
+        "b6c4fb04-fe56-4581-91b3-a2d743cbd555"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "149f33be-54ba-4580-92c0-4be1542d0fed",
+          "rank": 1,
+          "score": 0.5306463801090264,
+          "char_start": 54126,
+          "char_end": 54742
+        },
+        {
+          "chunk_id": "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+          "rank": 2,
+          "score": 0.4096377843834298,
+          "char_start": 25235,
+          "char_end": 25376
+        },
+        {
+          "chunk_id": "e85a3964-f682-48d5-b86d-e210b4908af2",
+          "rank": 3,
+          "score": 0.35986454965298775,
+          "char_start": 16407,
+          "char_end": 16563
+        },
+        {
+          "chunk_id": "7dcf771d-c84f-4e7b-931a-26942c4db259",
+          "rank": 4,
+          "score": 0.3228607581340821,
+          "char_start": 25376,
+          "char_end": 25844
+        },
+        {
+          "chunk_id": "b0519be7-e823-4e45-84e1-942db35ae3cd",
+          "rank": 5,
+          "score": 0.31168250371918116,
+          "char_start": 25312,
+          "char_end": 25376
+        },
+        {
+          "chunk_id": "6f0bfa20-4765-4057-a7d0-103b63f450fa",
+          "rank": 6,
+          "score": 0.30947272125049163,
+          "char_start": 27210,
+          "char_end": 27587
+        },
+        {
+          "chunk_id": "9f49078e-097b-4329-9590-df5e8ace8056",
+          "rank": 7,
+          "score": 0.3086373622037558,
+          "char_start": 27965,
+          "char_end": 28066
+        },
+        {
+          "chunk_id": "166f48d0-4385-4c84-93d0-70a8f527f63f",
+          "rank": 8,
+          "score": 0.3006905734127423,
+          "char_start": 72485,
+          "char_end": 73188
+        },
+        {
+          "chunk_id": "75472664-7839-4c81-adfa-1ee149a81b8b",
+          "rank": 9,
+          "score": 0.2941668278972116,
+          "char_start": 29398,
+          "char_end": 30201
+        },
+        {
+          "chunk_id": "b6c4fb04-fe56-4581-91b3-a2d743cbd555",
+          "rank": 10,
+          "score": 0.288494897574491,
+          "char_start": 53089,
+          "char_end": 53747
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 13285,
+          "source_char_end": 13410,
+          "matched_chunk_ids": [],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 13285,
+          "source_char_end": 13410,
+          "chunk_ids": [
+            "dc3db311-fd55-411f-a09a-494a73d56639"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 38.836,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-06",
+      "paper_id": "2504.01346",
+      "question": "What retrieval stages does T-RAG use?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "46f4b440-b6fe-4eda-ae1d-2450c4b59867",
+        "fc79175a-5cce-4f02-a908-fef57ed73022",
+        "0c567b33-4041-46b9-904a-622d76e8d552",
+        "75472664-7839-4c81-adfa-1ee149a81b8b",
+        "0d5bf96d-a1a4-4755-80d4-10b5f1f08960",
+        "131ed3df-f63e-433f-9904-94b720667095",
+        "93dfd526-8309-467f-ba19-62913afa68f7",
+        "dc3db311-fd55-411f-a09a-494a73d56639",
+        "d4b034e2-3a7e-4f9c-8b14-4229e559733a",
+        "63200a52-c7dc-421e-a6c7-41a6543d71dc"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "46f4b440-b6fe-4eda-ae1d-2450c4b59867",
+          "rank": 1,
+          "score": 0.533795352721772,
+          "char_start": 68424,
+          "char_end": 69104
+        },
+        {
+          "chunk_id": "fc79175a-5cce-4f02-a908-fef57ed73022",
+          "rank": 2,
+          "score": 0.5092538291660731,
+          "char_start": 68280,
+          "char_end": 68424
+        },
+        {
+          "chunk_id": "0c567b33-4041-46b9-904a-622d76e8d552",
+          "rank": 3,
+          "score": 0.4672066747659489,
+          "char_start": 7656,
+          "char_end": 8413
+        },
+        {
+          "chunk_id": "75472664-7839-4c81-adfa-1ee149a81b8b",
+          "rank": 4,
+          "score": 0.4444534281873541,
+          "char_start": 29398,
+          "char_end": 30201
+        },
+        {
+          "chunk_id": "0d5bf96d-a1a4-4755-80d4-10b5f1f08960",
+          "rank": 5,
+          "score": 0.42049379104450146,
+          "char_start": 4052,
+          "char_end": 5175
+        },
+        {
+          "chunk_id": "131ed3df-f63e-433f-9904-94b720667095",
+          "rank": 6,
+          "score": 0.41010094760645344,
+          "char_start": 30416,
+          "char_end": 31552
+        },
+        {
+          "chunk_id": "93dfd526-8309-467f-ba19-62913afa68f7",
+          "rank": 7,
+          "score": 0.4044954649516116,
+          "char_start": 62596,
+          "char_end": 63597
+        },
+        {
+          "chunk_id": "dc3db311-fd55-411f-a09a-494a73d56639",
+          "rank": 8,
+          "score": 0.3916485438765859,
+          "char_start": 12933,
+          "char_end": 13714
+        },
+        {
+          "chunk_id": "d4b034e2-3a7e-4f9c-8b14-4229e559733a",
+          "rank": 9,
+          "score": 0.39111812220596087,
+          "char_start": 30158,
+          "char_end": 30398
+        },
+        {
+          "chunk_id": "63200a52-c7dc-421e-a6c7-41a6543d71dc",
+          "rank": 10,
+          "score": 0.3900506627499295,
+          "char_start": 8475,
+          "char_end": 9455
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 12972,
+          "source_char_end": 13096,
+          "matched_chunk_ids": [
+            "dc3db311-fd55-411f-a09a-494a73d56639"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 12972,
+          "source_char_end": 13096,
+          "chunk_ids": [
+            "dc3db311-fd55-411f-a09a-494a73d56639"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 37.869,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-07",
+      "paper_id": "2504.01346",
+      "question": "What is used for fine-grained retrieval after coarse filtering?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "d4b034e2-3a7e-4f9c-8b14-4229e559733a",
+        "46f4b440-b6fe-4eda-ae1d-2450c4b59867",
+        "dc3db311-fd55-411f-a09a-494a73d56639",
+        "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+        "75472664-7839-4c81-adfa-1ee149a81b8b",
+        "166f48d0-4385-4c84-93d0-70a8f527f63f",
+        "93dfd526-8309-467f-ba19-62913afa68f7",
+        "db27bbc9-a4e0-4b5d-a7fd-89da44bda297",
+        "3510b811-c3e8-4387-993f-cc018a8511b2",
+        "63200a52-c7dc-421e-a6c7-41a6543d71dc"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "d4b034e2-3a7e-4f9c-8b14-4229e559733a",
+          "rank": 1,
+          "score": 0.47761130466393886,
+          "char_start": 30158,
+          "char_end": 30398
+        },
+        {
+          "chunk_id": "46f4b440-b6fe-4eda-ae1d-2450c4b59867",
+          "rank": 2,
+          "score": 0.4452758166029571,
+          "char_start": 68424,
+          "char_end": 69104
+        },
+        {
+          "chunk_id": "dc3db311-fd55-411f-a09a-494a73d56639",
+          "rank": 3,
+          "score": 0.41229346917310616,
+          "char_start": 12933,
+          "char_end": 13714
+        },
+        {
+          "chunk_id": "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+          "rank": 4,
+          "score": 0.4061094280416122,
+          "char_start": 25235,
+          "char_end": 25376
+        },
+        {
+          "chunk_id": "75472664-7839-4c81-adfa-1ee149a81b8b",
+          "rank": 5,
+          "score": 0.3989227534624632,
+          "char_start": 29398,
+          "char_end": 30201
+        },
+        {
+          "chunk_id": "166f48d0-4385-4c84-93d0-70a8f527f63f",
+          "rank": 6,
+          "score": 0.3951195242929749,
+          "char_start": 72485,
+          "char_end": 73188
+        },
+        {
+          "chunk_id": "93dfd526-8309-467f-ba19-62913afa68f7",
+          "rank": 7,
+          "score": 0.38286156858663933,
+          "char_start": 62596,
+          "char_end": 63597
+        },
+        {
+          "chunk_id": "db27bbc9-a4e0-4b5d-a7fd-89da44bda297",
+          "rank": 8,
+          "score": 0.3728618177340248,
+          "char_start": 69985,
+          "char_end": 71207
+        },
+        {
+          "chunk_id": "3510b811-c3e8-4387-993f-cc018a8511b2",
+          "rank": 9,
+          "score": 0.35535759595885363,
+          "char_start": 71505,
+          "char_end": 72549
+        },
+        {
+          "chunk_id": "63200a52-c7dc-421e-a6c7-41a6543d71dc",
+          "rank": 10,
+          "score": 0.35103441172633165,
+          "char_start": 8475,
+          "char_end": 9455
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 15641,
+          "source_char_end": 15786,
+          "matched_chunk_ids": [],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15641,
+          "source_char_end": 15786,
+          "chunk_ids": [
+            "56d70e7e-8144-4423-8e32-af379350ddcc",
+            "84cc4d96-22bd-4a7e-ae78-0fc5d998c889"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 36.84,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-08",
+      "paper_id": "2504.01346",
+      "question": "How does row-wise splitting preserve table information?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "838694b1-3e52-47a2-8c36-fb756c837db8",
+        "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "78a4f5fc-167b-4adb-827b-16f0c00ae726",
+        "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+        "bcce8b96-02b0-4de2-b726-176e46e199f9",
+        "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+        "76766157-721f-4e7c-b2fd-0b049669867d",
+        "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+        "13c19b97-6062-4623-831c-677a0975b198"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "838694b1-3e52-47a2-8c36-fb756c837db8",
+          "rank": 1,
+          "score": 0.6788968635262941,
+          "char_start": 21084,
+          "char_end": 21910
+        },
+        {
+          "chunk_id": "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+          "rank": 2,
+          "score": 0.5630698464471203,
+          "char_start": 20258,
+          "char_end": 21163
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 3,
+          "score": 0.5196953702154544,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "78a4f5fc-167b-4adb-827b-16f0c00ae726",
+          "rank": 4,
+          "score": 0.46432905005428227,
+          "char_start": 21910,
+          "char_end": 22909
+        },
+        {
+          "chunk_id": "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+          "rank": 5,
+          "score": 0.4570569745234281,
+          "char_start": 22887,
+          "char_end": 23153
+        },
+        {
+          "chunk_id": "bcce8b96-02b0-4de2-b726-176e46e199f9",
+          "rank": 6,
+          "score": 0.4295276403427155,
+          "char_start": 34739,
+          "char_end": 35478
+        },
+        {
+          "chunk_id": "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+          "rank": 7,
+          "score": 0.4255666479130604,
+          "char_start": 60033,
+          "char_end": 61322
+        },
+        {
+          "chunk_id": "76766157-721f-4e7c-b2fd-0b049669867d",
+          "rank": 8,
+          "score": 0.4251772507919527,
+          "char_start": 9488,
+          "char_end": 10454
+        },
+        {
+          "chunk_id": "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+          "rank": 9,
+          "score": 0.4246984809996508,
+          "char_start": 66520,
+          "char_end": 66613
+        },
+        {
+          "chunk_id": "13c19b97-6062-4623-831c-677a0975b198",
+          "rank": 10,
+          "score": 0.4173681834497234,
+          "char_start": 10454,
+          "char_end": 11399
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 21165,
+          "source_char_end": 21283,
+          "matched_chunk_ids": [
+            "838694b1-3e52-47a2-8c36-fb756c837db8"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 21165,
+          "source_char_end": 21283,
+          "chunk_ids": [
+            "838694b1-3e52-47a2-8c36-fb756c837db8"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 37.882,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-09",
+      "paper_id": "2504.01346",
+      "question": "How does column-wise splitting preserve relational table structure?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "838694b1-3e52-47a2-8c36-fb756c837db8",
+        "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "bcce8b96-02b0-4de2-b726-176e46e199f9",
+        "78a4f5fc-167b-4adb-827b-16f0c00ae726",
+        "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+        "76766157-721f-4e7c-b2fd-0b049669867d",
+        "568e1976-8d8f-4626-8dbf-0a9b7d7337b7",
+        "13c19b97-6062-4623-831c-677a0975b198",
+        "c319a293-ee8d-469a-9375-6071dc782733"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "838694b1-3e52-47a2-8c36-fb756c837db8",
+          "rank": 1,
+          "score": 0.7396323525686488,
+          "char_start": 21084,
+          "char_end": 21910
+        },
+        {
+          "chunk_id": "18bcb7fe-1217-4ee4-98d5-b7f008079063",
+          "rank": 2,
+          "score": 0.5833391298853843,
+          "char_start": 20258,
+          "char_end": 21163
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 3,
+          "score": 0.5441614713765077,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "bcce8b96-02b0-4de2-b726-176e46e199f9",
+          "rank": 4,
+          "score": 0.5130492464362677,
+          "char_start": 34739,
+          "char_end": 35478
+        },
+        {
+          "chunk_id": "78a4f5fc-167b-4adb-827b-16f0c00ae726",
+          "rank": 5,
+          "score": 0.4934134626460194,
+          "char_start": 21910,
+          "char_end": 22909
+        },
+        {
+          "chunk_id": "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+          "rank": 6,
+          "score": 0.4463447332382233,
+          "char_start": 22887,
+          "char_end": 23153
+        },
+        {
+          "chunk_id": "76766157-721f-4e7c-b2fd-0b049669867d",
+          "rank": 7,
+          "score": 0.43769251928881003,
+          "char_start": 9488,
+          "char_end": 10454
+        },
+        {
+          "chunk_id": "568e1976-8d8f-4626-8dbf-0a9b7d7337b7",
+          "rank": 8,
+          "score": 0.43412289023399664,
+          "char_start": 34058,
+          "char_end": 34739
+        },
+        {
+          "chunk_id": "13c19b97-6062-4623-831c-677a0975b198",
+          "rank": 9,
+          "score": 0.4261576533317597,
+          "char_start": 10454,
+          "char_end": 11399
+        },
+        {
+          "chunk_id": "c319a293-ee8d-469a-9375-6071dc782733",
+          "rank": 10,
+          "score": 0.42472008687735396,
+          "char_start": 6732,
+          "char_end": 7761
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 20739,
+          "source_char_end": 20860,
+          "matched_chunk_ids": [
+            "18bcb7fe-1217-4ee4-98d5-b7f008079063"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 20739,
+          "source_char_end": 20860,
+          "chunk_ids": [
+            "18bcb7fe-1217-4ee4-98d5-b7f008079063"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 38.041,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-10",
+      "paper_id": "2504.01346",
+      "question": "What does MultiTableQA benchmark?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "f1cfb861-cc99-47c9-9906-1849b19c318f",
+        "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+        "05ea0fc2-6e8d-4328-acda-06112822e762",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "db851e38-c9e6-48b7-bdde-9b6e9e35004a",
+        "7274c765-11a2-41c7-a8c6-386bd8d26bb5",
+        "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+        "75472664-7839-4c81-adfa-1ee149a81b8b",
+        "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+        "46f4b440-b6fe-4eda-ae1d-2450c4b59867"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "f1cfb861-cc99-47c9-9906-1849b19c318f",
+          "rank": 1,
+          "score": 0.7442755851581357,
+          "char_start": 84,
+          "char_end": 398
+        },
+        {
+          "chunk_id": "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+          "rank": 2,
+          "score": 0.5999580264116521,
+          "char_start": 22887,
+          "char_end": 23153
+        },
+        {
+          "chunk_id": "05ea0fc2-6e8d-4328-acda-06112822e762",
+          "rank": 3,
+          "score": 0.550277054309845,
+          "char_start": 32483,
+          "char_end": 33114
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 4,
+          "score": 0.549970805644989,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "db851e38-c9e6-48b7-bdde-9b6e9e35004a",
+          "rank": 5,
+          "score": 0.5234897136688232,
+          "char_start": 19366,
+          "char_end": 20354
+        },
+        {
+          "chunk_id": "7274c765-11a2-41c7-a8c6-386bd8d26bb5",
+          "rank": 6,
+          "score": 0.5215711282747321,
+          "char_start": 1469,
+          "char_end": 1996
+        },
+        {
+          "chunk_id": "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+          "rank": 7,
+          "score": 0.5203403234481812,
+          "char_start": 60033,
+          "char_end": 61322
+        },
+        {
+          "chunk_id": "75472664-7839-4c81-adfa-1ee149a81b8b",
+          "rank": 8,
+          "score": 0.478265137775831,
+          "char_start": 29398,
+          "char_end": 30201
+        },
+        {
+          "chunk_id": "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+          "rank": 9,
+          "score": 0.47357115307026265,
+          "char_start": 35492,
+          "char_end": 35921
+        },
+        {
+          "chunk_id": "46f4b440-b6fe-4eda-ae1d-2450c4b59867",
+          "rank": 10,
+          "score": 0.4602662920951843,
+          "char_start": 68424,
+          "char_end": 69104
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 376,
+          "source_char_end": 488,
+          "matched_chunk_ids": [
+            "f1cfb861-cc99-47c9-9906-1849b19c318f"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 376,
+          "source_char_end": 488,
+          "chunk_ids": [
+            "f1cfb861-cc99-47c9-9906-1849b19c318f",
+            "53f6bb8f-865a-40f4-83f5-4d7e497ec4b9"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 38.367,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-11",
+      "paper_id": "2504.01346",
+      "question": "How many tables and questions does the abstract say MultiTableQA contains?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+        "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+        "db851e38-c9e6-48b7-bdde-9b6e9e35004a",
+        "7274c765-11a2-41c7-a8c6-386bd8d26bb5",
+        "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+        "c319a293-ee8d-469a-9375-6071dc782733",
+        "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+        "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+        "ee9d9bae-3b22-49c1-8582-2ccb432e2f7c",
+        "f1cfb861-cc99-47c9-9906-1849b19c318f"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "adb45e1c-2e49-4e8f-bd9e-ff716df00168",
+          "rank": 1,
+          "score": 0.612756798370458,
+          "char_start": 22887,
+          "char_end": 23153
+        },
+        {
+          "chunk_id": "de61338b-6e14-4edd-98c8-757ca6e9b22d",
+          "rank": 2,
+          "score": 0.5976918223271624,
+          "char_start": 60033,
+          "char_end": 61322
+        },
+        {
+          "chunk_id": "db851e38-c9e6-48b7-bdde-9b6e9e35004a",
+          "rank": 3,
+          "score": 0.559393339229428,
+          "char_start": 19366,
+          "char_end": 20354
+        },
+        {
+          "chunk_id": "7274c765-11a2-41c7-a8c6-386bd8d26bb5",
+          "rank": 4,
+          "score": 0.5262258303953722,
+          "char_start": 1469,
+          "char_end": 1996
+        },
+        {
+          "chunk_id": "0dbb0915-687a-42bd-9e01-b9737c5eda64",
+          "rank": 5,
+          "score": 0.5011661051313787,
+          "char_start": 17349,
+          "char_end": 18324
+        },
+        {
+          "chunk_id": "c319a293-ee8d-469a-9375-6071dc782733",
+          "rank": 6,
+          "score": 0.46463401931816684,
+          "char_start": 6732,
+          "char_end": 7761
+        },
+        {
+          "chunk_id": "908e2c8d-90bc-4b88-abbe-29b3ca81cff8",
+          "rank": 7,
+          "score": 0.45527640784804757,
+          "char_start": 35492,
+          "char_end": 35921
+        },
+        {
+          "chunk_id": "2a9e321c-bc0b-4e9e-a838-bc62ace4e974",
+          "rank": 8,
+          "score": 0.4538196109855879,
+          "char_start": 66520,
+          "char_end": 66613
+        },
+        {
+          "chunk_id": "ee9d9bae-3b22-49c1-8582-2ccb432e2f7c",
+          "rank": 9,
+          "score": 0.4450823464842424,
+          "char_start": 58960,
+          "char_end": 60007
+        },
+        {
+          "chunk_id": "f1cfb861-cc99-47c9-9906-1849b19c318f",
+          "rank": 10,
+          "score": 0.4429421228869941,
+          "char_start": 84,
+          "char_end": 398
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 1594,
+          "source_char_end": 1707,
+          "matched_chunk_ids": [
+            "7274c765-11a2-41c7-a8c6-386bd8d26bb5"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1594,
+          "source_char_end": 1707,
+          "chunk_ids": [
+            "7274c765-11a2-41c7-a8c6-386bd8d26bb5"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 42.829,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2504.01346-12",
+      "paper_id": "2504.01346",
+      "question": "What does the paper say its representative score corresponds to mathematically?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "149f33be-54ba-4580-92c0-4be1542d0fed",
+        "e85a3964-f682-48d5-b86d-e210b4908af2",
+        "9f49078e-097b-4329-9590-df5e8ace8056",
+        "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+        "84cc4d96-22bd-4a7e-ae78-0fc5d998c889",
+        "1c2ea0cd-9451-4e9e-8e86-b851615092c2",
+        "2b9ce7a8-4346-43ed-afa0-1fa9ae3bad9b",
+        "6f0bfa20-4765-4057-a7d0-103b63f450fa",
+        "1e6e06f9-697b-402f-98a5-536b61adcdba",
+        "b0519be7-e823-4e45-84e1-942db35ae3cd"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "149f33be-54ba-4580-92c0-4be1542d0fed",
+          "rank": 1,
+          "score": 0.5196054864164906,
+          "char_start": 54126,
+          "char_end": 54742
+        },
+        {
+          "chunk_id": "e85a3964-f682-48d5-b86d-e210b4908af2",
+          "rank": 2,
+          "score": 0.38819346498289975,
+          "char_start": 16407,
+          "char_end": 16563
+        },
+        {
+          "chunk_id": "9f49078e-097b-4329-9590-df5e8ace8056",
+          "rank": 3,
+          "score": 0.3237844705581665,
+          "char_start": 27965,
+          "char_end": 28066
+        },
+        {
+          "chunk_id": "f14f9257-66dc-4375-b1ec-d8f40e5d74e9",
+          "rank": 4,
+          "score": 0.2921905219554901,
+          "char_start": 25235,
+          "char_end": 25376
+        },
+        {
+          "chunk_id": "84cc4d96-22bd-4a7e-ae78-0fc5d998c889",
+          "rank": 5,
+          "score": 0.2710578441619873,
+          "char_start": 15641,
+          "char_end": 16407
+        },
+        {
+          "chunk_id": "1c2ea0cd-9451-4e9e-8e86-b851615092c2",
+          "rank": 6,
+          "score": 0.2654775381088257,
+          "char_start": 67359,
+          "char_end": 67531
+        },
+        {
+          "chunk_id": "2b9ce7a8-4346-43ed-afa0-1fa9ae3bad9b",
+          "rank": 7,
+          "score": 0.2600448119586949,
+          "char_start": 13714,
+          "char_end": 14493
+        },
+        {
+          "chunk_id": "6f0bfa20-4765-4057-a7d0-103b63f450fa",
+          "rank": 8,
+          "score": 0.24975252151489258,
+          "char_start": 27210,
+          "char_end": 27587
+        },
+        {
+          "chunk_id": "1e6e06f9-697b-402f-98a5-536b61adcdba",
+          "rank": 9,
+          "score": 0.24914661792357629,
+          "char_start": 71145,
+          "char_end": 71484
+        },
+        {
+          "chunk_id": "b0519be7-e823-4e45-84e1-942db35ae3cd",
+          "rank": 10,
+          "score": 0.2433643341064453,
+          "char_start": 25312,
+          "char_end": 25376
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 54181,
+          "source_char_end": 54328,
+          "matched_chunk_ids": [
+            "149f33be-54ba-4580-92c0-4be1542d0fed"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 54181,
+          "source_char_end": 54328,
+          "chunk_ids": [
+            "149f33be-54ba-4580-92c0-4be1542d0fed"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 40.503,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-01",
+      "paper_id": "2511.22858",
+      "question": "What is the paper’s stated goal for a RAG system supporting Japanese medical litigation?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "30b1d989-3afe-4b84-8818-83850849caab",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "d62848f4-bafd-4b69-8627-e193797227ac",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "5b40f03f-05b3-4af7-a791-973b8590f893"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 1,
+          "score": 0.6609387397766113,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 2,
+          "score": 0.624285101890564,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "30b1d989-3afe-4b84-8818-83850849caab",
+          "rank": 3,
+          "score": 0.5954447984695435,
+          "char_start": 318,
+          "char_end": 1514
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 4,
+          "score": 0.5772991684318621,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 5,
+          "score": 0.5728937983512878,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+          "rank": 6,
+          "score": 0.5196022391319275,
+          "char_start": 5950,
+          "char_end": 7108
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 7,
+          "score": 0.4739373028278351,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "d62848f4-bafd-4b69-8627-e193797227ac",
+          "rank": 8,
+          "score": 0.45545199513435364,
+          "char_start": 1531,
+          "char_end": 2616
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 9,
+          "score": 0.4114782214164734,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 10,
+          "score": 0.3993707299232483,
+          "char_start": 3507,
+          "char_end": 4290
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 452,
+          "source_char_end": 598,
+          "matched_chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 452,
+          "source_char_end": 598,
+          "chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 31.397,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-02",
+      "paper_id": "2511.22858",
+      "question": "What roles do expert commissioners provide in litigation?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+        "30b1d989-3afe-4b84-8818-83850849caab",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "5b40f03f-05b3-4af7-a791-973b8590f893",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 1,
+          "score": 0.4770047380325363,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 2,
+          "score": 0.43606187056388857,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 3,
+          "score": 0.42493425161822185,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+          "rank": 4,
+          "score": 0.42050096866482756,
+          "char_start": 5950,
+          "char_end": 7108
+        },
+        {
+          "chunk_id": "30b1d989-3afe-4b84-8818-83850849caab",
+          "rank": 5,
+          "score": 0.40867493100911867,
+          "char_start": 318,
+          "char_end": 1514
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 6,
+          "score": 0.40570816959690115,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 7,
+          "score": 0.3989953458908001,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 8,
+          "score": 0.3846539327708529,
+          "char_start": 3507,
+          "char_end": 4290
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 9,
+          "score": 0.36031911609655,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 10,
+          "score": 0.3598194503891803,
+          "char_start": 4290,
+          "char_end": 5385
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 542,
+          "source_char_end": 682,
+          "matched_chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 542,
+          "source_char_end": 682,
+          "chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 24.62,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-03",
+      "paper_id": "2511.22858",
+      "question": "What is the first retrieval requirement described in the abstract?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "30b1d989-3afe-4b84-8818-83850849caab",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "d62848f4-bafd-4b69-8627-e193797227ac",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "536e16db-f383-4fe2-8107-3f71d2764915"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 1,
+          "score": 0.44114888766725957,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 2,
+          "score": 0.41996691107947237,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "30b1d989-3afe-4b84-8818-83850849caab",
+          "rank": 3,
+          "score": 0.39581117654972287,
+          "char_start": 318,
+          "char_end": 1514
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 4,
+          "score": 0.3760238773815683,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "d62848f4-bafd-4b69-8627-e193797227ac",
+          "rank": 5,
+          "score": 0.3744456544848893,
+          "char_start": 1531,
+          "char_end": 2616
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 6,
+          "score": 0.37030173894146223,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 7,
+          "score": 0.36659692328012905,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 8,
+          "score": 0.35113326602379946,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 9,
+          "score": 0.3472075553412708,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 10,
+          "score": 0.3388712800221878,
+          "char_start": 8211,
+          "char_end": 9514
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 891,
+          "source_char_end": 1052,
+          "matched_chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 891,
+          "source_char_end": 1052,
+          "chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 25.148,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-04",
+      "paper_id": "2511.22858",
+      "question": "What must generated responses remain faithful to?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+        "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+        "499e3a47-02c6-45d7-9f0e-df274bb064ed",
+        "599d532c-47fe-4f47-9a26-42b24a8c3465",
+        "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "83abb391-4bde-4026-a263-d8f9f49da9bb",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "536e16db-f383-4fe2-8107-3f71d2764915"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+          "rank": 1,
+          "score": 0.5650978088378906,
+          "char_start": 13895,
+          "char_end": 15160
+        },
+        {
+          "chunk_id": "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+          "rank": 2,
+          "score": 0.4980146884918213,
+          "char_start": 15287,
+          "char_end": 15418
+        },
+        {
+          "chunk_id": "499e3a47-02c6-45d7-9f0e-df274bb064ed",
+          "rank": 3,
+          "score": 0.4308380741380504,
+          "char_start": 15029,
+          "char_end": 15233
+        },
+        {
+          "chunk_id": "599d532c-47fe-4f47-9a26-42b24a8c3465",
+          "rank": 4,
+          "score": 0.4079768469361278,
+          "char_start": 18702,
+          "char_end": 18945
+        },
+        {
+          "chunk_id": "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+          "rank": 5,
+          "score": 0.38743942975997925,
+          "char_start": 16296,
+          "char_end": 17458
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 6,
+          "score": 0.37310764949872266,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 7,
+          "score": 0.373008705794293,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "83abb391-4bde-4026-a263-d8f9f49da9bb",
+          "rank": 8,
+          "score": 0.3019555627134112,
+          "char_start": 11423,
+          "char_end": 12667
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 9,
+          "score": 0.2596551775932312,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 10,
+          "score": 0.2567060887813568,
+          "char_start": 8211,
+          "char_end": 9514
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 1093,
+          "source_char_end": 1219,
+          "matched_chunk_ids": [],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1093,
+          "source_char_end": 1219,
+          "chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 24.948,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-05",
+      "paper_id": "2511.22858",
+      "question": "What timestamp requirement does the abstract identify?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+        "599d532c-47fe-4f47-9a26-42b24a8c3465",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "30b1d989-3afe-4b84-8818-83850849caab",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "652da50f-41f7-4cff-877e-16f508352eb2"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+          "rank": 1,
+          "score": 0.367138534784317,
+          "char_start": 17504,
+          "char_end": 18771
+        },
+        {
+          "chunk_id": "599d532c-47fe-4f47-9a26-42b24a8c3465",
+          "rank": 2,
+          "score": 0.3459229056927102,
+          "char_start": 18702,
+          "char_end": 18945
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 3,
+          "score": 0.326357345202128,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 4,
+          "score": 0.2767069935798645,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 5,
+          "score": 0.26602254712447293,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "30b1d989-3afe-4b84-8818-83850849caab",
+          "rank": 6,
+          "score": 0.24933673441410065,
+          "char_start": 318,
+          "char_end": 1514
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 7,
+          "score": 0.23399479878010931,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+          "rank": 8,
+          "score": 0.22729814052581787,
+          "char_start": 16296,
+          "char_end": 17458
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 9,
+          "score": 0.22620730385693433,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 10,
+          "score": 0.22551798820495605,
+          "char_start": 7108,
+          "char_end": 8155
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 1245,
+          "source_char_end": 1395,
+          "matched_chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1245,
+          "source_char_end": 1395,
+          "chunk_ids": [
+            "30b1d989-3afe-4b84-8818-83850849caab"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 28.559,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-06",
+      "paper_id": "2511.22858",
+      "question": "What principle limits judges to submitted claims and evidence?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "5b40f03f-05b3-4af7-a791-973b8590f893",
+        "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 1,
+          "score": 0.5546292001451054,
+          "char_start": 3507,
+          "char_end": 4290
+        },
+        {
+          "chunk_id": "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+          "rank": 2,
+          "score": 0.5530204113697554,
+          "char_start": 5950,
+          "char_end": 7108
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 3,
+          "score": 0.48354748087555743,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 4,
+          "score": 0.4722170564869608,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 5,
+          "score": 0.4537055602775668,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 6,
+          "score": 0.4279152240854265,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 7,
+          "score": 0.42680657782476517,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 8,
+          "score": 0.3909103702413622,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 9,
+          "score": 0.3894838342532111,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 10,
+          "score": 0.37347939646735273,
+          "char_start": 5425,
+          "char_end": 5892
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 6053,
+          "source_char_end": 6185,
+          "matched_chunk_ids": [
+            "683d87a1-f194-4aaa-8493-01903d9cd9d4"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6053,
+          "source_char_end": 6185,
+          "chunk_ids": [
+            "683d87a1-f194-4aaa-8493-01903d9cd9d4"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 21.018,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-07",
+      "paper_id": "2511.22858",
+      "question": "Why can judges not rely on knowledge outside submitted evidence?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "5b40f03f-05b3-4af7-a791-973b8590f893"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 1,
+          "score": 0.674057126045227,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+          "rank": 2,
+          "score": 0.6032166481018066,
+          "char_start": 5950,
+          "char_end": 7108
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 3,
+          "score": 0.5828233262511144,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 4,
+          "score": 0.5210233926773071,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 5,
+          "score": 0.5012180805206299,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 6,
+          "score": 0.4758511483669281,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 7,
+          "score": 0.44430432387539187,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 8,
+          "score": 0.4298976787894274,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 9,
+          "score": 0.4199585962320218,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 10,
+          "score": 0.4170168936252594,
+          "char_start": 3507,
+          "char_end": 4290
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 6399,
+          "source_char_end": 6531,
+          "matched_chunk_ids": [
+            "683d87a1-f194-4aaa-8493-01903d9cd9d4"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6399,
+          "source_char_end": 6531,
+          "chunk_ids": [
+            "683d87a1-f194-4aaa-8493-01903d9cd9d4"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 27.452,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-08",
+      "paper_id": "2511.22858",
+      "question": "What kinds of external sources are named for medical expertise?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "d62848f4-bafd-4b69-8627-e193797227ac"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 1,
+          "score": 0.43493340582846374,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 2,
+          "score": 0.4318522553531978,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 3,
+          "score": 0.38797859692828696,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 4,
+          "score": 0.38629228554414063,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 5,
+          "score": 0.3456933888379705,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 6,
+          "score": 0.34201423275385956,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 7,
+          "score": 0.33913528815472993,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 8,
+          "score": 0.335190961647573,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 9,
+          "score": 0.32947482676879214,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "d62848f4-bafd-4b69-8627-e193797227ac",
+          "rank": 10,
+          "score": 0.32105020755230207,
+          "char_start": 1531,
+          "char_end": 2616
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 8873,
+          "source_char_end": 9018,
+          "matched_chunk_ids": [
+            "536e16db-f383-4fe2-8107-3f71d2764915"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8873,
+          "source_char_end": 9018,
+          "chunk_ids": [
+            "536e16db-f383-4fe2-8107-3f71d2764915"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 19.959,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-09",
+      "paper_id": "2511.22858",
+      "question": "How does the paper distinguish time validity for negligence and causation issues?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "5b40f03f-05b3-4af7-a791-973b8590f893",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+          "rank": 1,
+          "score": 0.49184788739227936,
+          "char_start": 17504,
+          "char_end": 18771
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 2,
+          "score": 0.4343568294325373,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 3,
+          "score": 0.4250066407026841,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 4,
+          "score": 0.40424240840203807,
+          "char_start": 3507,
+          "char_end": 4290
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 5,
+          "score": 0.3433187893046069,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 6,
+          "score": 0.3056668730278873,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 7,
+          "score": 0.2984606801546026,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 8,
+          "score": 0.2780084825155602,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 9,
+          "score": 0.27668268313058286,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 10,
+          "score": 0.2761858187969275,
+          "char_start": 4290,
+          "char_end": 5385
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 17978,
+          "source_char_end": 18105,
+          "matched_chunk_ids": [
+            "a3e7c9a0-30d9-4180-9702-7205b923a17f"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 17978,
+          "source_char_end": 18105,
+          "chunk_ids": [
+            "a3e7c9a0-30d9-4180-9702-7205b923a17f"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 22.838,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-10",
+      "paper_id": "2511.22858",
+      "question": "What does the paper say a legally compliant RAG system must provide?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+        "30b1d989-3afe-4b84-8818-83850849caab",
+        "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 1,
+          "score": 0.5080094621164577,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 2,
+          "score": 0.45445409688627225,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "39227b9c-97b1-4f2a-8ab3-4f276e103fde",
+          "rank": 3,
+          "score": 0.4382207728492761,
+          "char_start": 4290,
+          "char_end": 5385
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 4,
+          "score": 0.43753815069567337,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 5,
+          "score": 0.41276810093116234,
+          "char_start": 2616,
+          "char_end": 3542
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 6,
+          "score": 0.39362288789476296,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+          "rank": 7,
+          "score": 0.38590372288801,
+          "char_start": 13895,
+          "char_end": 15160
+        },
+        {
+          "chunk_id": "30b1d989-3afe-4b84-8818-83850849caab",
+          "rank": 8,
+          "score": 0.36868665404995427,
+          "char_start": 318,
+          "char_end": 1514
+        },
+        {
+          "chunk_id": "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+          "rank": 9,
+          "score": 0.36025983928085403,
+          "char_start": 16296,
+          "char_end": 17458
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 10,
+          "score": 0.355959971071484,
+          "char_start": 15853,
+          "char_end": 16215
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 19128,
+          "source_char_end": 19255,
+          "matched_chunk_ids": [
+            "6482ea56-f84c-4873-a813-58eb9cdb380c"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 19128,
+          "source_char_end": 19255,
+          "chunk_ids": [
+            "6482ea56-f84c-4873-a813-58eb9cdb380c"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 26.415,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-11",
+      "paper_id": "2511.22858",
+      "question": "How is the Faithfulness Score described?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "499e3a47-02c6-45d7-9f0e-df274bb064ed",
+        "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+        "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+        "5b40f03f-05b3-4af7-a791-973b8590f893",
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "93d30d85-07d6-4661-ba15-bbc90f230fac",
+        "536e16db-f383-4fe2-8107-3f71d2764915",
+        "3e591183-d230-40b8-8e77-9bd7e4c27ba6"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "499e3a47-02c6-45d7-9f0e-df274bb064ed",
+          "rank": 1,
+          "score": 0.8187915466775354,
+          "char_start": 15029,
+          "char_end": 15233
+        },
+        {
+          "chunk_id": "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+          "rank": 2,
+          "score": 0.7445612397528447,
+          "char_start": 15287,
+          "char_end": 15418
+        },
+        {
+          "chunk_id": "f7e6fcb7-ec78-4938-a635-a2eb8e748ee2",
+          "rank": 3,
+          "score": 0.4272672490636862,
+          "char_start": 13895,
+          "char_end": 15160
+        },
+        {
+          "chunk_id": "5b40f03f-05b3-4af7-a791-973b8590f893",
+          "rank": 4,
+          "score": 0.26600782668637246,
+          "char_start": 3507,
+          "char_end": 4290
+        },
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 5,
+          "score": 0.26455184817314337,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 6,
+          "score": 0.2521619351006712,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 7,
+          "score": 0.19853907823562766,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "93d30d85-07d6-4661-ba15-bbc90f230fac",
+          "rank": 8,
+          "score": 0.19748682096679404,
+          "char_start": 5425,
+          "char_end": 5892
+        },
+        {
+          "chunk_id": "536e16db-f383-4fe2-8107-3f71d2764915",
+          "rank": 9,
+          "score": 0.19128404207730576,
+          "char_start": 8211,
+          "char_end": 9514
+        },
+        {
+          "chunk_id": "3e591183-d230-40b8-8e77-9bd7e4c27ba6",
+          "rank": 10,
+          "score": 0.188629072226827,
+          "char_start": 2616,
+          "char_end": 3542
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 15308,
+          "source_char_end": 15450,
+          "matched_chunk_ids": [
+            "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+            "5010c42d-15f2-4dc2-9058-0b5c46b1e823"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15308,
+          "source_char_end": 15450,
+          "chunk_ids": [
+            "bffe1de7-81f7-40d1-81e3-99fd006ce9af",
+            "5010c42d-15f2-4dc2-9058-0b5c46b1e823"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 25.192,
+      "error": null,
+      "error_code": null
+    },
+    {
+      "case_id": "2511.22858-12",
+      "paper_id": "2511.22858",
+      "question": "What source restrictions does the paper propose for external knowledge?",
+      "expected_abstention": false,
+      "retrieved_chunk_ids": [
+        "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+        "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+        "652da50f-41f7-4cff-877e-16f508352eb2",
+        "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+        "5e7e06a6-d856-468e-8158-11f6664c271d",
+        "6482ea56-f84c-4873-a813-58eb9cdb380c",
+        "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+        "4d73575c-2ec4-4496-bece-01a0088d19a8",
+        "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+        "36d57498-2a9c-4498-89e8-7dbc35c3787c"
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "5010c42d-15f2-4dc2-9058-0b5c46b1e823",
+          "rank": 1,
+          "score": 0.5957182772663346,
+          "char_start": 15441,
+          "char_end": 15774
+        },
+        {
+          "chunk_id": "721a98b1-a1de-449e-a0a0-b93875a7ef9f",
+          "rank": 2,
+          "score": 0.49460284460162074,
+          "char_start": 15853,
+          "char_end": 16215
+        },
+        {
+          "chunk_id": "652da50f-41f7-4cff-877e-16f508352eb2",
+          "rank": 3,
+          "score": 0.48417663762848273,
+          "char_start": 7108,
+          "char_end": 8155
+        },
+        {
+          "chunk_id": "693b80b7-15f9-4a12-99b3-f3e87a6a14d5",
+          "rank": 4,
+          "score": 0.40889551427471305,
+          "char_start": 9550,
+          "char_end": 10600
+        },
+        {
+          "chunk_id": "5e7e06a6-d856-468e-8158-11f6664c271d",
+          "rank": 5,
+          "score": 0.401474553082964,
+          "char_start": 10600,
+          "char_end": 11364
+        },
+        {
+          "chunk_id": "6482ea56-f84c-4873-a813-58eb9cdb380c",
+          "rank": 6,
+          "score": 0.38013376234367613,
+          "char_start": 18960,
+          "char_end": 19767
+        },
+        {
+          "chunk_id": "683d87a1-f194-4aaa-8493-01903d9cd9d4",
+          "rank": 7,
+          "score": 0.3350396054935949,
+          "char_start": 5950,
+          "char_end": 7108
+        },
+        {
+          "chunk_id": "4d73575c-2ec4-4496-bece-01a0088d19a8",
+          "rank": 8,
+          "score": 0.32906115131476854,
+          "char_start": 12554,
+          "char_end": 13816
+        },
+        {
+          "chunk_id": "a3e7c9a0-30d9-4180-9702-7205b923a17f",
+          "rank": 9,
+          "score": 0.3054437869258202,
+          "char_start": 17504,
+          "char_end": 18771
+        },
+        {
+          "chunk_id": "36d57498-2a9c-4498-89e8-7dbc35c3787c",
+          "rank": 10,
+          "score": 0.2914964209203239,
+          "char_start": 16296,
+          "char_end": 17458
+        }
+      ],
+      "source_evidence_matches": [
+        {
+          "source_char_start": 15915,
+          "source_char_end": 16055,
+          "matched_chunk_ids": [
+            "721a98b1-a1de-449e-a0a0-b93875a7ef9f"
+          ],
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15915,
+          "source_char_end": 16055,
+          "chunk_ids": [
+            "721a98b1-a1de-449e-a0a0-b93875a7ef9f"
+          ],
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "relevant_evidence_coverage": null,
+      "recall_at_5": null,
+      "recall_at_10": null,
+      "precision_at_5": null,
+      "precision_at_10": null,
+      "reciprocal_rank": null,
+      "ndcg": null,
+      "ndcg_at_5": null,
+      "ndcg_at_10": null,
+      "citations_attempted": 0,
+      "citations_valid": 0,
+      "citation_validity": null,
+      "claims_attempted": 0,
+      "claims_verified": 0,
+      "claims_human_supported": 0,
+      "human_evidence_total": 0,
+      "human_evidence_matched": 0,
+      "claim_support": null,
+      "mechanical_claim_support": null,
+      "human_evidence_coverage": null,
+      "observed_insufficient_evidence": null,
+      "abstention_outcome": null,
+      "verification_status": null,
+      "latency_ms": 19.86,
+      "error": null,
+      "error_code": null
+    }
+  ]
+}

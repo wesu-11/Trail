@@ -69,6 +69,8 @@ def test_harness_scores_library_paper_without_mutating_library(
                 claim_text="The model used a dropout rate of 0.5.",
             ),
         ),
+        annotation_status="human_verified",
+        answerability_status="human_verified",
     )
     report = harness.run([case])
     result = report.cases[0]
