@@ -97,6 +97,16 @@ def build_services(
     """
 
     embedder = embedder or MiniLMEmbedder.from_settings(settings)
+    # Paths and model identity only — never secrets or settings values.
+    logger.info(
+        "Embedding model configured: model=%s revision=%s resolved_cache_dir=%r "
+        "data_dir=%r warm_up=%s",
+        getattr(embedder, "model_name", None),
+        getattr(embedder, "revision", None),
+        getattr(embedder, "cache_dir", None),
+        getattr(settings, "data_dir", None),
+        getattr(settings, "embedding_warm_up", True),
+    )
     if session_factory is None:
         from app.db import create_engine_and_session_factory
 

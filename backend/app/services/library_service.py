@@ -78,13 +78,21 @@ class IngestionWorkerCrashed(Exception):
 
 
 class IngestionRegistry:
+    """Tracks the (at most one) in-flight ingestion.
+
+    Ingestion is globally exclusive, not just per paper: each worker child
+    loads its own copy of the embedding model, so two concurrent ingestions
+    (plus a possibly loaded parent model) do not fit a 1 GB host.  A second
+    begin attempt for any paper is rejected until the worker finishes.
+    """
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._active: set[uuid.UUID] = set()
 
     def try_begin(self, paper_id: uuid.UUID) -> bool:
         with self._lock:
-            if paper_id in self._active:
+            if self._active:
                 return False
             self._active.add(paper_id)
             return True

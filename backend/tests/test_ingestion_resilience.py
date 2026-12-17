@@ -75,6 +75,53 @@ def test_worker_context_prefers_forkserver_on_linux():
     assert method == expected
 
 
+def test_registry_allows_only_one_ingestion_at_a_time():
+    # Global exclusivity: a second worker child would load a second copy of
+    # the embedding model and exceed the ~1 GB host budget alongside the
+    # parent copy, so any concurrent begin is rejected.
+    first, second = uuid.uuid4(), uuid.uuid4()
+    assert INGESTION_REGISTRY.try_begin(first)
+    assert not INGESTION_REGISTRY.try_begin(second)
+    assert not INGESTION_REGISTRY.try_begin(first)
+    INGESTION_REGISTRY.end(first)
+    assert INGESTION_REGISTRY.try_begin(second)
+    INGESTION_REGISTRY.end(second)
+
+
+def test_second_paper_ingestion_rejected_while_worker_runs(
+    app, client, bundle, settings
+):
+    from tests.fakes import sample_paper
+
+    bundle.discovery.papers.append(sample_paper("2401.00002"))
+    settings.ingestion_deadline_seconds = 1.5
+    bundle.ingestion.delay = 30
+
+    outcome: dict = {}
+
+    def ingest_first() -> None:
+        outcome["response"] = client.post(
+            "/api/v1/library/papers", json={"external_id": "2401.00001"}
+        )
+
+    worker = threading.Thread(target=ingest_first, daemon=True)
+    worker.start()
+    try:
+        assert bundle.ingestion.started.wait(10)
+        rejected = TestClient(app).post(
+            "/api/v1/library/papers", json={"external_id": "2401.00002"}
+        )
+        assert rejected.status_code == 409, rejected.text
+        assert (
+            rejected.json()["error"]["details"]["reason"]
+            == "ingestion_worker_still_running"
+        )
+    finally:
+        bundle.ingestion.delay = 0
+        worker.join(timeout=15)
+    assert outcome["response"].status_code == 504
+
+
 def test_registry_is_held_until_worker_process_exits():
     process = _worker_context().Process(target=time.sleep, args=(0.2,), daemon=True)
     process.start()

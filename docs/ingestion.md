@@ -126,6 +126,88 @@ Operational consequences while an override is pinned:
 The override exists to pin an externally managed index identity; it is not a
 substitute for versioning chunking changes.
 
+## Embedding model lifecycle
+
+One `MiniLMEmbedder` is built per process by `rag.services.build_services`
+and shared by ingestion, Search and Ask. Loading is lazy and thread-safe:
+the process-local cache (keyed by model/revision/device) loads exactly once
+even under concurrent first requests, and `load_state()` exposes
+loaded/load-count/last-error without triggering a load. Concurrent encodes
+are bounded (`EMBEDDING_INFERENCE_CONCURRENCY`, default 2).
+
+At FastAPI startup the lifespan starts a background warm-up thread (unless
+`EMBEDDING_WARM_UP=false`): it never blocks readiness, failures are logged
+and retried on first use, and a racing first request shares the same load
+through the init lock. Shutdown is ordered against that thread with
+separate lifecycle/init locks: `close()` marks the embedder closed without
+waiting for any in-progress load/download (terminal for the instance; a
+load that finishes afterwards discards its result instead of publishing
+it, and a not-yet-started or lock-waiting warm-up fails with
+`embedding_closed`), then the lifespan joins the warm-up threads with a
+bounded timeout. No new load can start after close; a load/download already
+in progress may finish later, but its result is discarded and cannot enter
+the cache. A stalled warm-up cannot block lifespan shutdown indefinitely.
+The settled cost measured
+locally was ~2.4s cold load (dominated by torch import) and ~526 MiB RSS
+once loaded.
+
+**Known limitation (Task 3):** ingestion workers are always fresh
+forkserver processes, and **every ingestion loads a separate model instance
+in its worker child** (the pickled embedder drops the loaded model;
+sharing a loaded torch model across fork is unsafe). The process-local
+cache does not and cannot eliminate this per-ingestion reload — it only
+covers the parent process (Search/Ask and in-process calls). Eliminating
+the reload requires the persistent-worker/job-queue redesign planned for
+Task 3; until then each ingestion pays the child's import+load (measured
+~3s of the ~3.4s local warm-up in a fresh process). In the composed
+scenario below (parent loaded + fresh forkserver worker running a real
+ingestion) peak summed PSS measured ≈1025–1028 MiB locally. This is a
+process-tree PSS estimate, not cgroup usage, so it cannot establish whether
+the workload exceeds a 1 GiB deployment limit. It indicates substantial
+memory pressure and leaves no basis for claiming 1 GiB safety. At most one
+ingestion runs at a time (`IngestionRegistry` is globally exclusive) and
+uvicorn must run exactly one worker. Do not raise these limits on a ~1 GiB
+host without measuring inside a container with the actual memory cap.
+
+Torch compute threads are capped (`EMBEDDING_TORCH_THREADS`, default auto:
+CPU affinity capped at 4). Model **weights** are cached on disk separately
+from in-memory reuse. To make the cache survive deploys on Railway:
+
+1. Create a Railway **persistent volume** and mount it at an absolute path,
+   e.g. `/data`.
+2. Set `DATA_DIR` to that exact mount path (e.g. `DATA_DIR=/data`).
+   A relative `DATA_DIR=./data` lives in the ephemeral container filesystem
+   and does **not** survive deploy replacement — weights (and stored PDFs)
+   are lost and re-downloaded. Do not rely on it in production.
+3. Weights then land in `$DATA_DIR/huggingface`. Alternatively set
+   `EMBEDDING_CACHE_DIR` to an absolute directory on the volume; a preset
+   `HF_HOME`/`SENTENCE_TRANSFORMERS_HOME` is respected instead.
+
+At startup the backend logs the resolved configuration (paths and model
+identity only, never secrets), e.g. `Embedding model configured: model=…
+resolved_cache_dir='/data/huggingface' data_dir='/data' …`, and each load
+logs `resolved_cache_dir=…`. An unusable cache directory fails the load
+with an actionable `embedding_failed` error carrying the path and a hint.
+The first process on a fresh volume downloads the pinned revision once;
+later deploys reuse it.
+
+`scripts/measure_embedding_memory.py` reports process RSS/PSS and cgroup
+measurements with distinct meanings. All memory values are MiB (2**20
+bytes). Per-process RSS/PSS fields are current snapshots; process peak RSS
+is a high-water mark since that process started. Summed process-tree RSS
+double-counts shared pages. Summed process-tree PSS apportions shared pages
+and is an estimate, not cgroup usage. Cgroup current usage is sampled during
+the composed run; the kernel's cgroup peak is cumulative since cgroup
+creation/reset and is **not** a measurement of this run. The configured
+cgroup limit is reported separately when readable. Latest recorded local
+run: warm-up peak RSS 601 MiB, batch-32 peak 612 MiB, 8 concurrent queries
+peak 613 MiB, and composed ingestion peak summed PSS 1025–1028 MiB (RSS sum
+~1280–1320 MiB, which double-counts shared pages). Those local process
+measurements do not establish cgroup usage or deployment memory safety. No
+cgroup files were readable on that host; run the script inside the Railway
+container (or a 1 GiB-capped local container) and verify the reported limit
+before making a 1 GiB safety claim.
+
 ## Parser selection
 
 `PdfExtractor` runs pdfplumber first. pypdf is then run when pdfplumber produced

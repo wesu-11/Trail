@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -33,6 +34,41 @@ EXCEPTION_RESPONSES = {
 }
 
 
+def _embedder_components(services: AppServices) -> list:
+    """Unique embedder objects reachable from the RAG services, if any."""
+
+    rag = getattr(services, "rag", None)
+    found: list = []
+    seen: set[int] = set()
+    for component in (getattr(rag, "ingestion", None), getattr(rag, "retriever", None)):
+        embedder = getattr(component, "embedder", None)
+        if embedder is None or id(embedder) in seen:
+            continue
+        seen.add(id(embedder))
+        found.append(embedder)
+    return found
+
+
+# Bounded wait for a warm-up thread at shutdown.  close() prevents any
+# further initialization, so a thread still unwinding after this timeout
+# is abandoned (daemon) rather than allowed to stall shutdown forever.
+_WARMUP_JOIN_TIMEOUT_SECONDS = 30.0
+
+
+def _run_warm_up(embedder) -> None:
+    try:
+        elapsed = embedder.warm_up()
+    except Exception as exc:  # noqa: BLE001 - warm-up is best-effort, first use retries
+        if getattr(exc, "code", None) == "embedding_closed":
+            logger.info("Embedding warm-up cancelled by shutdown")
+            return
+        logger.exception(
+            "Embedding model warm-up failed; it will be retried on first use"
+        )
+        return
+    logger.info("Embedding model warm-up finished in %.2fs", elapsed)
+
+
 def _lifespan(services: AppServices, engine, session_factory=None, settings=None):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -50,6 +86,22 @@ def _lifespan(services: AppServices, engine, session_factory=None, settings=None
                 )
             except Exception:  # noqa: BLE001 - startup sweep is best-effort
                 logger.exception("Startup expired-session sweep failed")
+        # Warm the embedding model in a background thread: startup (and thus
+        # readiness) never waits on a download or load, a failure is logged
+        # and retried on first use, and the embedder's init lock guarantees
+        # a racing first request shares the same single load.
+        warmup_threads: list[threading.Thread] = []
+        if settings is None or getattr(settings, "embedding_warm_up", True):
+            for embedder in _embedder_components(services):
+                if callable(getattr(embedder, "warm_up", None)):
+                    thread = threading.Thread(
+                        target=_run_warm_up,
+                        args=(embedder,),
+                        name="embedding-warmup",
+                        daemon=True,
+                    )
+                    thread.start()
+                    warmup_threads.append(thread)
         try:
             yield
         finally:
@@ -57,6 +109,27 @@ def _lifespan(services: AppServices, engine, session_factory=None, settings=None
             close = getattr(services.discovery, "close", None)
             if callable(close):
                 close()
+            # Order matters: close() first marks each embedder closed
+            # without waiting for any in-progress load (separate lifecycle
+            # lock), so no warm-up thread can initialize or publish a model
+            # after this point.  Joining afterwards is bounded: it only
+            # waits for a thread unwinding into the closed state or
+            # finishing an encode that started before close.
+            for embedder in _embedder_components(services):
+                release = getattr(embedder, "close", None)
+                if callable(release):
+                    try:
+                        release()
+                    except Exception:  # noqa: BLE001 - shutdown is best-effort
+                        logger.exception("Failed to release the embedding model")
+            for thread in warmup_threads:
+                thread.join(timeout=_WARMUP_JOIN_TIMEOUT_SECONDS)
+                if thread.is_alive():
+                    logger.warning(
+                        "Embedding warm-up thread still running after shutdown "
+                        "timeout; the closed embedder prevents any further "
+                        "model initialization from it"
+                    )
             if engine is not None:
                 engine.dispose()
 

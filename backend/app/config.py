@@ -134,6 +134,14 @@ class Settings(BaseSettings):
     # operator must rotate this value when they change. See
     # docs/ingestion.md ("Index version override").
     index_version_override: str | None = None
+    # Embedding model lifecycle (see docs/ingestion.md "Embedding model
+    # lifecycle"): asynchronous warm-up at startup, on-disk weights cache,
+    # torch thread cap (0 = auto from CPU affinity, at most 4), and the
+    # bound on concurrent encodes in one process.
+    embedding_warm_up: bool = True
+    embedding_cache_dir: str | None = None
+    embedding_torch_threads: int = 0
+    embedding_inference_concurrency: int = 2
 
     llm_provider: str = "gemini"
     # A real Gemini model ID (the resource name without the ``models/`` prefix
