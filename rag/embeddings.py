@@ -133,14 +133,23 @@ class MiniLMEmbedder:
         pipeline (``IngestionConfig.special_tokens``).
         """
 
-        tokenizer = self.model.tokenizer
-        return len(
-            tokenizer(
-                text,
-                add_special_tokens=False,
-                truncation=False,
-            )["input_ids"]
-        )
+        return len(self._token_ids(text, add_special_tokens=False))
+
+    def count_input_tokens(self, text: str) -> int:
+        """Exact count of what the model actually receives: text plus specials.
+
+        ``[CLS]``/``[SEP]`` are added by the tokenizer, so this is the only
+        count that can authoritatively enforce the 256-token sequence limit.
+        """
+
+        return len(self._token_ids(text, add_special_tokens=True))
+
+    def _token_ids(self, text: str, *, add_special_tokens: bool) -> list[int]:
+        return self.model.tokenizer(
+            text,
+            add_special_tokens=add_special_tokens,
+            truncation=False,
+        )["input_ids"]
 
     # -- embedding --------------------------------------------------------
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -180,15 +189,8 @@ class MiniLMEmbedder:
         error_type: type[IngestionError] | type[RetrievalError],
         label: str,
     ) -> None:
-        tokenizer = self.model.tokenizer
         for index, text in enumerate(texts):
-            token_count = len(
-                tokenizer(
-                    text,
-                    add_special_tokens=True,
-                    truncation=False,
-                )["input_ids"]
-            )
+            token_count = self.count_input_tokens(text)
             if token_count > self.max_tokens:
                 raise error_type(
                     "An embedding input exceeds the model's maximum length; "

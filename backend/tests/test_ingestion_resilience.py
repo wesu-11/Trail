@@ -1,22 +1,28 @@
 from __future__ import annotations
 
+import signal
 import sys
 import threading
 import time
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.interfaces import AppServices, IngestionError
+from app.interfaces import AppServices, IngestionError, IngestionRequest
 from app.main import create_app
 from app.models import Paper
 from app.providers import unavailable_rag_services
 from app.services.library_service import (
     INGESTION_REGISTRY,
+    IngestionDeadlineExceeded,
+    IngestionWorkerCrashed,
     _release_when_stopped,
+    _run_with_deadline,
     _stop_worker,
     _worker_context,
 )
+from tests.fakes import FakeIngestion
 
 
 def test_timeout_terminates_uncooperative_worker_and_allows_retry(
@@ -97,6 +103,170 @@ def test_stop_worker_terminates_and_joins_before_returning():
     process.join(1)
     process.close()
     cancel_sender.close()
+
+
+def _worker_request(tmp_path) -> IngestionRequest:
+    return IngestionRequest(
+        paper_id=uuid.uuid4(),
+        document_id=uuid.uuid4(),
+        external_id="2401.00001",
+        pdf_url="https://arxiv.org/pdf/2401.00001",
+        title="Example Paper",
+        authors=[],
+        data_dir=str(tmp_path),
+        deadline_seconds=10.0,
+    )
+
+
+def _run_worker(fn, tmp_path, *, deadline: float = 10.0):
+    finished = threading.Event()
+    try:
+        return _run_with_deadline(
+            fn,
+            _worker_request(tmp_path),
+            deadline,
+            cancel_grace_seconds=0.2,
+            kill_grace_seconds=1,
+            on_finished=finished.set,
+        )
+    finally:
+        assert finished.wait(5)
+
+
+def test_worker_preserves_ingestion_error_contract(tmp_path, mp_manager):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.error = IngestionError(
+        "input too long",
+        code="embedding_input_too_long",
+        retryable=True,
+        details={"tokens": 258},
+    )
+
+    with pytest.raises(IngestionError) as excinfo:
+        _run_worker(ingestion.process, tmp_path)
+
+    assert excinfo.value.code == "embedding_input_too_long"
+    assert excinfo.value.retryable is True
+    assert excinfo.value.details["tokens"] == 258
+    assert excinfo.value.details["worker_exception_type"] == "IngestionError"
+    assert "Traceback" in excinfo.value.details["worker_traceback"]
+
+
+def test_worker_preserves_unpicklable_exception_message_and_traceback(
+    tmp_path, mp_manager
+):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.error = RuntimeError("child exploded")
+    ingestion.unpicklable_error = True
+
+    with pytest.raises(IngestionWorkerCrashed) as excinfo:
+        _run_worker(ingestion.process, tmp_path)
+
+    # The old protocol turned this into a bare EOFError.
+    assert "child exploded" in str(excinfo.value)
+    assert excinfo.value.details["worker_exception_type"] == "RuntimeError"
+    assert "Traceback" in excinfo.value.details["worker_traceback"]
+
+
+def test_worker_reports_exit_code_when_child_hard_exits(tmp_path, mp_manager):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.exit_code = 7
+
+    with pytest.raises(IngestionWorkerCrashed) as excinfo:
+        _run_worker(ingestion.process, tmp_path)
+
+    assert excinfo.value.details["worker_exit_code"] == 7
+    assert "exit code 7" in str(excinfo.value)
+
+
+def test_worker_killed_by_signal_reports_signal_and_releases_registry(
+    tmp_path, mp_manager
+):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.kill_signal = signal.SIGKILL
+
+    with pytest.raises(IngestionWorkerCrashed) as excinfo:
+        _run_worker(ingestion.process, tmp_path)
+
+    details = excinfo.value.details
+    assert details["stage"] == "receive"
+    assert details["cause"] == "EOFError"
+    assert details["worker_exit_code"] == -signal.SIGKILL
+    assert details["worker_terminated_by_signal"] is True
+    assert details["worker_signal"] == "SIGKILL"
+    assert "SIGKILL" in str(excinfo.value)
+
+
+def test_worker_reports_unserializable_result(tmp_path, mp_manager):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.unpicklable_result = True
+
+    with pytest.raises(IngestionWorkerCrashed) as excinfo:
+        _run_worker(ingestion.process, tmp_path)
+
+    assert excinfo.value.details["stage"] == "send"
+    assert "could not send" in str(excinfo.value)
+
+
+def test_worker_timeout_reports_deadline_and_cleans_up(tmp_path, mp_manager):
+    ingestion = FakeIngestion(manager=mp_manager)
+    ingestion.delay = 30
+    ingestion.honor_cancel = False
+
+    with pytest.raises(IngestionDeadlineExceeded) as excinfo:
+        _run_worker(ingestion.process, tmp_path, deadline=0.5)
+
+    assert excinfo.value.deadline_seconds == 0.5
+    assert excinfo.value.elapsed_seconds >= 0.5
+
+
+def test_worker_hard_exit_returns_500_with_exit_code(client, bundle, db_session):
+    bundle.ingestion.exit_code = 7
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+
+    assert response.status_code == 500, response.text
+    error = response.json()["error"]
+    assert error["code"] == "internal_error"
+    assert error["details"]["worker_exit_code"] == 7
+    paper = db_session.query(Paper).one()
+    assert paper.status == "failed"
+
+
+def test_worker_killed_by_signal_returns_500_and_allows_retry(
+    client, bundle, db_session
+):
+    bundle.ingestion.kill_signal = signal.SIGKILL
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+
+    assert response.status_code == 500, response.text
+    error = response.json()["error"]
+    assert error["code"] == "internal_error"
+    assert error["details"]["worker_signal"] == "SIGKILL"
+    assert error["details"]["worker_exit_code"] == -signal.SIGKILL
+    assert error["details"]["worker_terminated_by_signal"] is True
+    paper = db_session.query(Paper).one()
+    assert paper.status == "failed"
+    assert not INGESTION_REGISTRY.is_active(paper.id)
+
+    # The registry entry was released with the dead worker: retry succeeds.
+    bundle.ingestion.kill_signal = None
+    retried = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["status"] == "ready"
+
+
+def test_unpicklable_worker_exception_returns_500_with_type(client, bundle):
+    bundle.ingestion.error = RuntimeError("child exploded")
+    bundle.ingestion.unpicklable_error = True
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+
+    assert response.status_code == 500, response.text
+    error = response.json()["error"]
+    assert error["code"] == "internal_error"
+    assert error["details"]["worker_exception_type"] == "RuntimeError"
 
 
 def test_unexpected_ingestion_error_returns_500(client, bundle, db_session):

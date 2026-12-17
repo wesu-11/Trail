@@ -113,6 +113,118 @@ def test_count_tokens_excludes_special_tokens(embedder):
     assert embedder.count_tokens(text) + 2 == with_specials
 
 
+def test_258_token_document_input_is_rejected_not_truncated(embedder):
+    # 256 word tokens + [CLS]/[SEP] = the reported 258-token failure shape.
+    text = "word " * 256
+    assert embedder.count_input_tokens(text) == 258
+
+    with pytest.raises(IngestionError) as excinfo:
+        embedder.embed_documents([text])
+
+    assert excinfo.value.code == "embedding_input_too_long"
+    assert excinfo.value.details["tokens"] == 258
+    assert excinfo.value.details["max_tokens"] == 256
+    assert excinfo.value.details["input"] == "chunk"
+    assert excinfo.value.details["index"] == 0
+
+
+def test_258_token_query_is_rejected_not_truncated(embedder):
+    with pytest.raises(RetrievalError) as excinfo:
+        embedder.embed_query("word " * 256)
+
+    assert excinfo.value.code == "embedding_input_too_long"
+    assert excinfo.value.details["tokens"] == 258
+    assert excinfo.value.details["input"] == "query"
+
+
+def test_exactly_256_token_inputs_are_accepted(embedder):
+    # 254 word tokens + 2 special tokens sits exactly at the model limit.
+    text = "word " * 254
+    assert embedder.count_input_tokens(text) == 256
+
+    assert len(embedder.embed_documents([text])[0]) == 384
+    assert len(embedder.embed_query(text)) == 384
+    with pytest.raises(IngestionError):
+        embedder.embed_documents(["word " * 255])  # 257 including specials
+
+
+def test_count_input_tokens_includes_special_tokens(embedder):
+    text = "We use a dropout rate of 0.5 in every layer."
+    tokenizer = embedder.model.tokenizer
+    expected = len(tokenizer(text, add_special_tokens=True)["input_ids"])
+    assert embedder.count_input_tokens(text) == expected
+    assert embedder.count_input_tokens(text) == embedder.count_tokens(text) + 2
+
+
+def test_real_chunks_never_exceed_the_model_limit(embedder):
+    from rag.ingestion.chunking import SectionAwareChunker
+    from rag.ingestion.config import IngestionConfig
+    from rag.ingestion.context import build_embedding_input
+    from rag.ingestion.types import SectionNode, StructuredDocument, TextBlock
+
+    title = "Attention Is All You Need"
+    body = (
+        "The attention mechanism computes softmax(QK^T/sqrt(d_k))V with "
+        "state-of-the-art results [38], 1e-4 regularization and "
+        "supercalifragilisticexpialidocious-ish hyphenated-compounds. "
+    ) * 40
+    section_title = "3 Multi-Head Attention And Why It Matters"
+    text = f"{section_title}\n{body}"
+    document = StructuredDocument(
+        text=text,
+        blocks=[
+            TextBlock(
+                text=section_title,
+                page=1,
+                char_start=0,
+                char_end=len(section_title),
+                block_type="heading",
+                section_path=section_title,
+                section_level=1,
+            ),
+            TextBlock(
+                text=body,
+                page=1,
+                char_start=len(section_title) + 1,
+                char_end=len(text),
+                block_type="body",
+                section_path=section_title,
+                section_level=1,
+            ),
+        ],
+        sections=[
+            SectionNode(
+                title=section_title,
+                level=1,
+                path=section_title,
+                kind="body",
+                start=0,
+                end=2,
+            )
+        ],
+        abstract=None,
+        references=[],
+        page_count=1,
+        parser_name="test",
+        parser_version="1",
+    )
+    config = IngestionConfig(embedding_input_policy="section-context")
+    chunks = SectionAwareChunker(config, token_counter=embedder.count_tokens).chunk(
+        document, title=title
+    )
+
+    assert chunks
+    assert len(chunks) > 1
+    for chunk in chunks:
+        embedding_input = build_embedding_input(
+            chunk.text,
+            policy=config.embedding_input_policy,
+            title=title,
+            section_path=chunk.section_path,
+        )
+        assert embedder.count_input_tokens(embedding_input) <= embedder.max_tokens
+
+
 def test_count_tokens_handles_math_and_hyphens(embedder):
     text = "softmax(QK^T/sqrt(d_k))V state-of-the-art 1e-4 [38]"
     tokenizer = embedder.model.tokenizer

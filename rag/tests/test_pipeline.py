@@ -70,7 +70,7 @@ def test_end_to_end_ingestion(tmp_path, fake_embedder) -> None:
     assert result.embedding_normalized is True
     assert result.embedding_revision == "test-revision"
     assert result.index_version == fake_embedder.index_version
-    assert result.chunking_version == "v2"
+    assert result.chunking_version == IngestionConfig().chunking_version
     assert result.page_count == 2
     assert len(result.references) == 2
     assert result.parser_name == "pdfplumber"
@@ -291,6 +291,82 @@ def test_special_tokens_are_reserved(tmp_path, fake_embedder) -> None:
             special_tokens=3,
         ).process(_request(tmp_path))
     assert excinfo.value.code == "chunk_size_exceeds_embedding_limit"
+
+
+class _FixedChunker:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def chunk(self, document, *, title=None):
+        from rag.ingestion.types import ChunkSpan
+
+        return [
+            ChunkSpan(
+                text=self.text,
+                char_start=0,
+                char_end=len(self.text),
+                page_start=1,
+                page_end=1,
+                section_path="1 Intro",
+                section_level=1,
+                token_count=len(self.text),
+            )
+        ]
+
+
+class _SpecialAwareEmbedder:
+    model_name = "all-MiniLM-L6-v2"
+    revision = "test-revision"
+    dimension = 384
+    normalized = True
+    index_version = "test-index"
+    max_tokens = 10
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def count_tokens(self, text: str) -> int:
+        return len(text)
+
+    def count_input_tokens(self, text: str) -> int:
+        # The real tokenizer adds more than the configured constant here.
+        return len(text) + 5
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        return [[0.0] * self.dimension for _ in texts]
+
+
+def test_final_validation_uses_the_exact_input_token_count(tmp_path) -> None:
+    embedder = _SpecialAwareEmbedder()
+    pipeline = TrailIngestionPipeline(
+        IngestionConfig(
+            min_body_chars=10,
+            chunk_max_tokens=8,
+            chunk_overlap_tokens=0,
+            special_tokens=2,
+        ),
+        embedder=embedder,
+        downloader=PdfDownloader(client=_client(), sleep=lambda _: None),
+        chunker=_FixedChunker("abcdefg"),
+    )
+
+    with pytest.raises(IngestionError) as excinfo:
+        pipeline.process(_request(tmp_path))
+
+    assert excinfo.value.code == "embedding_input_too_long"
+    assert excinfo.value.details["chunk_index"] == 0
+    # The old counter+constant check (7 + 2 <= 10) would have embedded this.
+    assert embedder.calls == []
+
+
+def test_pipeline_uses_the_embedder_tokenizer_by_default() -> None:
+    embedder = _SpecialAwareEmbedder()
+    pipeline = TrailIngestionPipeline(IngestionConfig(), embedder=embedder)
+
+    # The heuristic would count "abcd" as one word token.
+    assert pipeline.token_counter("abcd") == 4
+    assert pipeline.chunker.token_counter("abcd") == 4
 
 
 class _OversizedChunker:

@@ -59,7 +59,7 @@ class TrailIngestionPipeline:
         arxiv_client: ArxivClient | None = None,
         extractor: PdfExtractor | None = None,
         chunker: SectionAwareChunker | None = None,
-        token_counter: TokenCounter = estimate_tokens,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         self.config = config or IngestionConfig()
         self.embedder: Embedder = embedder or UnavailableEmbedder()
@@ -70,6 +70,12 @@ class TrailIngestionPipeline:
         )
         self.arxiv_client = arxiv_client
         self.extractor = extractor or PdfExtractor()
+        # The exact tokenizer is the only safe default when the embedder
+        # exposes one: the approximation underestimates WordPiece counts and
+        # let chunks exceed the 256-token limit in production.
+        if token_counter is None:
+            counter = getattr(self.embedder, "count_tokens", None)
+            token_counter = counter if callable(counter) else estimate_tokens
         self.token_counter = token_counter
         self.chunker = chunker or SectionAwareChunker(
             self.config, token_counter=token_counter
@@ -228,6 +234,14 @@ class TrailIngestionPipeline:
             section_path=chunk.section_path,
         )
 
+    def _count_input_tokens(self, text: str) -> int:
+        """Exact sequence length, special tokens included when possible."""
+
+        counter = getattr(self.embedder, "count_input_tokens", None)
+        if callable(counter):
+            return int(counter(text))
+        return self.token_counter(text) + self.config.special_tokens
+
     def _embed(
         self,
         chunks: list[ChunkSpan],
@@ -236,13 +250,21 @@ class TrailIngestionPipeline:
     ) -> list[list[float]]:
         texts = [self._embedding_input(chunk, title) for chunk in chunks]
         limit = self.embedder.max_tokens
-        for text in texts:
-            counted = self.token_counter(text) + self.config.special_tokens
+        # Final gate before any embedding work: every input is measured the
+        # way the model will see it (context + text + special tokens) and
+        # rejected, never truncated.
+        counts = [self._count_input_tokens(text) for text in texts]
+        for index, (chunk, counted) in enumerate(zip(chunks, counts, strict=True)):
             if counted > limit:
                 raise IngestionError(
                     "An embedding input exceeds the model's maximum length.",
                     code="embedding_input_too_long",
-                    details={"tokens": counted, "max_tokens": limit},
+                    details={
+                        "chunk_index": index,
+                        "section_path": chunk.section_path,
+                        "tokens": counted,
+                        "max_tokens": limit,
+                    },
                 )
 
         batch_size = self.config.embedding_batch_size
@@ -250,6 +272,18 @@ class TrailIngestionPipeline:
         for start in range(0, len(texts), batch_size):
             check()
             batch = texts[start : start + batch_size]
+            # Re-check the exact batch about to be handed to the provider.
+            for offset, counted in enumerate(counts[start : start + batch_size]):
+                if counted > limit:
+                    raise IngestionError(
+                        "An embedding input exceeds the model's maximum length.",
+                        code="embedding_input_too_long",
+                        details={
+                            "chunk_index": start + offset,
+                            "tokens": counted,
+                            "max_tokens": limit,
+                        },
+                    )
             try:
                 batch_vectors = self.embedder.embed_documents(batch)
             except IngestionError:

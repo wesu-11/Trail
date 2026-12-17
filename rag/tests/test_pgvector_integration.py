@@ -28,6 +28,25 @@ from rag.tests.helpers import DIMENSION, HashingEmbedder, hashed_vector
 DATABASE_URL = os.environ.get("TRAIL_TEST_DATABASE_URL", "").strip()
 INDEX_VERSION = "pg-integration-index"
 
+# The backend's module-level ``app = create_app()`` runs when app.main is
+# imported below; point it at a throwaway SQLite config first (the test app
+# itself is built explicitly against PostgreSQL).
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+os.environ.setdefault("RAG_SERVICES_FACTORY", "")
+
+from app.config import Settings, build_index_version  # noqa: E402
+from app.interfaces import AppServices, RagServices  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.models import ResearchSession  # noqa: E402
+from app.services.session_service import hash_session_token  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import func, select  # noqa: E402
+
+from rag.context import TrailContextBuilder  # noqa: E402
+from rag.generation import MockLLMProvider  # noqa: E402
+from rag.tests.helpers import FakeDiscovery, SettingsMetadataIngestion  # noqa: E402
+from rag.validation import TrailCitationValidator  # noqa: E402
+
 pytestmark = pytest.mark.skipif(
     not DATABASE_URL,
     reason="TRAIL_TEST_DATABASE_URL is not set; PostgreSQL integration test skipped",
@@ -208,6 +227,232 @@ def test_postgres_retrieval_respects_limit(factory):
         "dropout", [paper.id], 1, INDEX_VERSION
     )
     assert len(results) == 1
+
+
+def _derived_index_version(chunking_version: str) -> str:
+    return build_index_version(
+        embedding_model="all-MiniLM-L6-v2",
+        embedding_revision="test-revision",
+        embedding_dim=DIMENSION,
+        embedding_normalized=True,
+        chunking_version=chunking_version,
+        text_normalization_version="v1",
+        embedding_input_policy="plain-text",
+    )
+
+
+V2_TEXTS = [
+    "Old v2 chunk: we use a dropout rate of 0.5 in every layer.",
+    "Old v2 chunk: the optimizer is Adam with a learning rate of 1e-4.",
+]
+V4_TEXTS = [
+    "We use a dropout rate of 0.5 in every layer of the encoder.",
+    "The optimizer is Adam with a learning rate of 1e-4 for all experiments.",
+]
+
+
+def _seed_v2_paper(factory, client, index_version: str):
+    """Insert a ready paper indexed with the v2 chunking in the client session."""
+
+    # Establish the anonymous browser session the API will scope to.
+    assert client.get("/api/v1/library/papers").status_code == 200
+    token = client.cookies.get("trail_session")
+    assert token, "session cookie was not set"
+    session = factory()
+    try:
+        research_session = session.scalar(
+            select(ResearchSession).where(
+                ResearchSession.token_hash == hash_session_token(token)
+            )
+        )
+        assert research_session is not None
+        paper = Paper(
+            id=uuid.uuid4(),
+            session_id=research_session.id,
+            source="arxiv",
+            external_id="2401.00001",
+            title="Example Paper",
+            authors=["First Author"],
+            status="ready",
+            pdf_url="https://arxiv.org/pdf/2401.00001",
+            index_version=index_version,
+        )
+        document = Document(
+            id=uuid.uuid4(),
+            paper_id=paper.id,
+            session_id=research_session.id,
+            storage_path="/tmp/v2-paper.pdf",
+            content_hash="a" * 64,
+            parser_name="test",
+            parser_version="1",
+            warnings=[],
+            embedding_model="all-MiniLM-L6-v2",
+            embedding_revision="test-revision",
+            embedding_dim=DIMENSION,
+            embedding_normalized=True,
+            chunking_version="v2",
+            index_version=index_version,
+            status="extracted",
+        )
+        session.add_all([paper, document])
+        session.flush()
+        old_chunk_ids = []
+        for index, chunk_text in enumerate(V2_TEXTS):
+            chunk = Chunk(
+                id=uuid.uuid4(),
+                document_id=document.id,
+                paper_id=paper.id,
+                session_id=research_session.id,
+                chunk_index=index,
+                text=chunk_text,
+                embedding=hashed_vector(chunk_text),
+                embedding_model="all-MiniLM-L6-v2",
+                embedding_revision="test-revision",
+                embedding_dim=DIMENSION,
+                embedding_normalized=True,
+                index_version=index_version,
+                chunking_version="v2",
+                section_path="3 Method",
+                page_start=1,
+                page_end=1,
+            )
+            session.add(chunk)
+            old_chunk_ids.append(chunk.id)
+        session.commit()
+        return paper.id, document.id, old_chunk_ids
+    finally:
+        session.close()
+
+
+def test_v2_paper_force_reingests_to_v4_and_retrieves_only_v4(factory, tmp_path):
+    """Complete v2 -> v4 flow against real PostgreSQL + pgvector."""
+
+    settings = Settings(
+        database_url=DATABASE_URL,
+        data_dir=str(tmp_path),
+        rag_services_factory="",
+        embedding_revision="test-revision",
+    )
+    v2_index = _derived_index_version("v2")
+    assert settings.chunking_version == "v4"
+    assert settings.index_version == _derived_index_version("v4")
+    assert "__chunk-v2" in v2_index and "__chunk-v4" in settings.index_version
+
+    ingestion = SettingsMetadataIngestion(
+        embedding_model=settings.embedding_model,
+        embedding_revision=settings.embedding_revision,
+        embedding_dim=settings.embedding_dim,
+        embedding_normalized=settings.embedding_normalized,
+        index_version=settings.index_version,
+        chunking_version=settings.chunking_version,
+        texts=V4_TEXTS,
+    )
+    embedder = HashingEmbedder()
+    application = create_app(
+        settings=settings,
+        services=AppServices(
+            discovery=FakeDiscovery(),
+            rag=RagServices(
+                ingestion=ingestion,
+                retriever=PgVectorRetriever(embedder, factory),
+                context_builder=TrailContextBuilder(),
+                generator=MockLLMProvider(),
+                validator=TrailCitationValidator(),
+            ),
+        ),
+        session_factory=factory,
+    )
+
+    with TestClient(application) as client:
+        paper_id, old_document_id, old_chunk_ids = _seed_v2_paper(
+            factory, client, v2_index
+        )
+
+        # Before re-ingestion the v2 paper is neither reusable nor searchable.
+        stale = client.post(
+            "/api/v1/library/papers", json={"external_id": "2401.00001"}
+        )
+        assert stale.status_code == 422, stale.text
+        assert stale.json()["error"]["code"] == "index_version_mismatch"
+        search = client.post(
+            "/api/v1/search",
+            json={"paper_id": str(paper_id), "query": "dropout rate", "limit": 5},
+        )
+        assert search.status_code == 422, search.text
+
+        forced = client.post(
+            "/api/v1/library/papers",
+            json={"external_id": "2401.00001", "force": True},
+        )
+        assert forced.status_code == 200, forced.text
+        assert forced.json()["status"] == "ready"
+        assert forced.json()["document_id"] != str(old_document_id)
+
+        session = factory()
+        try:
+            paper = session.get(Paper, paper_id)
+            assert paper.status == "ready"
+            assert paper.index_version == settings.index_version
+
+            document = session.scalar(
+                select(Document).where(Document.paper_id == paper.id)
+            )
+            assert document is not None and document.id != old_document_id
+            assert document.chunking_version == "v4"
+            assert document.index_version == settings.index_version
+            assert document.embedding_model == "all-MiniLM-L6-v2"
+            assert document.embedding_dim == DIMENSION
+            assert document.embedding_revision == "test-revision"
+            assert document.embedding_normalized is True
+
+            chunks = session.scalars(
+                select(Chunk)
+                .where(Chunk.paper_id == paper.id)
+                .order_by(Chunk.chunk_index)
+            ).all()
+            assert [chunk.text for chunk in chunks] == V4_TEXTS
+            assert all(chunk.chunking_version == "v4" for chunk in chunks)
+            assert all(
+                chunk.index_version == settings.index_version for chunk in chunks
+            )
+            new_chunk_ids = {chunk.id for chunk in chunks}
+            assert new_chunk_ids.isdisjoint(old_chunk_ids)
+            # No v2 rows survive anywhere for this paper.
+            assert (
+                session.scalar(
+                    select(func.count())
+                    .select_from(Chunk)
+                    .where(
+                        Chunk.paper_id == paper.id,
+                        Chunk.index_version == v2_index,
+                    )
+                )
+                == 0
+            )
+        finally:
+            session.close()
+
+        # Retrieval (real pgvector operator) serves only the rebuilt v4 chunks.
+        results = PgVectorRetriever(embedder, factory).retrieve(
+            "dropout rate", [paper_id], 10, settings.index_version
+        )
+        assert results
+        assert {chunk.chunk_id for chunk in results} <= new_chunk_ids
+        assert (
+            PgVectorRetriever(embedder, factory).retrieve(
+                "dropout rate", [paper_id], 10, v2_index
+            )
+            == []
+        )
+
+        api_search = client.post(
+            "/api/v1/search",
+            json={"paper_id": str(paper_id), "query": "dropout rate", "limit": 5},
+        )
+        assert api_search.status_code == 200, api_search.text
+        assert {
+            uuid.UUID(row["chunk_id"]) for row in api_search.json()["results"]
+        } <= new_chunk_ids
 
 
 def test_postgres_embedding_column_is_vector_type(engine):

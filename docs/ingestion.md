@@ -83,13 +83,48 @@ between embedding batches. It raises `IngestionError` with a stable code
 `[CLS]`/`[SEP]` special tokens. The default chunk text budget is therefore
 `256 - 2 = 254` tokens. When the `section-context` embedding policy is used, the
 chunker additionally reserves the title/section-path tokens. The pipeline verifies
-every embedding input (`text + context + special tokens <= 256`) and raises
-`embedding_input_too_long` instead of truncating. Embedding is batched
-(`embedding_batch_size`, default 32) so progress can be checked and partial
-failures are explicit.
+every embedding input (`text + context + special tokens <= 256`) immediately
+before each embedding batch and raises `embedding_input_too_long` instead of
+truncating. Embedding is batched (`embedding_batch_size`, default 32) so progress
+can be checked and partial failures are explicit.
 
-The token counter is a conservative approximation (about four characters per word
-token plus one token per punctuation mark); a real tokenizer can be injected.
+When the embedder exposes the model tokenizer (`MiniLMEmbedder.count_tokens` /
+`count_input_tokens`), the chunker and the final gate use it by default, so the
+256-token limit is enforced against the real WordPiece segmentation including
+special tokens. The approximation (about four characters per word token plus one
+token per punctuation mark) remains only as a fallback for embedders without a
+tokenizer. The chunking policy is `v4` (exact tokenizer default, Unicode sentence
+boundaries, verified bisection of oversized words, and whitespace-preserving
+spans: sentence, word and line segments partition each section run, so the
+separators between chunks are covered instead of dropped). Because chunking is
+part of `index_version`, papers indexed with an older chunking version (`v2`
+on main, or the never-released intermediate build labelled `v3`) are not
+searchable until they are re-ingested (force reprocessing).
+
+### Index version override (`INDEX_VERSION_OVERRIDE`)
+
+By default `index_version` is derived from the embedding model, revision,
+dimension, normalization, chunking version, text-normalization version and
+embedding input policy, so changing any of them invalidates stored indexes.
+Setting `INDEX_VERSION_OVERRIDE` replaces that derivation entirely: the
+override string is used verbatim for every paper, document and chunk, and
+changes to the derived inputs no longer change `index_version`.
+
+Operational consequences while an override is pinned:
+
+- A chunking or embedding change alone does **not** invalidate existing
+  papers: they are reused on add and remain searchable, even though their
+  chunk boundaries predate the change.
+- Papers ingested before and after such a change then share one
+  `index_version` with different chunk boundaries; only the stored
+  `chunking_version` column distinguishes them.
+- To invalidate pinned indexes, rotate `INDEX_VERSION_OVERRIDE` to a new
+  value (or unset it to return to the derived version) in the same deploy
+  as the configuration change, then force re-ingestion.
+- An empty override value is treated as unset (the derived version is used).
+
+The override exists to pin an externally managed index identity; it is not a
+substitute for versioning chunking changes.
 
 ## Parser selection
 

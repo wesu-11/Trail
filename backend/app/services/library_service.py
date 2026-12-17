@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+import pickle
+import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,11 +52,29 @@ logger = logging.getLogger("trail.ingestion")
 
 
 class IngestionDeadlineExceeded(Exception):
-    pass
+    def __init__(
+        self,
+        *,
+        deadline_seconds: float | None = None,
+        elapsed_seconds: float | None = None,
+    ) -> None:
+        self.deadline_seconds = deadline_seconds
+        self.elapsed_seconds = elapsed_seconds
+        super().__init__("Ingestion deadline exceeded.")
 
 
 class IngestionWorkerCrashed(Exception):
-    pass
+    """The worker failed outside the ingestion error contract.
+
+    ``details`` always carries whatever the parent could observe about the
+    worker (exit code, terminating signal, serialization cause), so a crash is
+    never reported as a bare ``EOFError``.
+    """
+
+    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+        self.message = message
+        self.details = details or {}
+        super().__init__(message)
 
 
 class IngestionRegistry:
@@ -115,6 +136,56 @@ def _worker_context():
     return multiprocessing.get_context("spawn")
 
 
+def _portable_details(details: Any) -> dict[str, Any]:
+    """Details that always survive pickling to the parent.
+
+    Exception details are normally plain JSON-ish values, but an arbitrary
+    exception may carry a lock, socket or tensor.  Sending the raw object would
+    make the whole error message unpicklable and turn it into an EOFError.
+    """
+
+    if details is None:
+        return {}
+    if not isinstance(details, dict):
+        return {"value": repr(details)}
+    try:
+        pickle.dumps(details)
+    except Exception:  # noqa: BLE001 - any pickling failure degrades to reprs
+        return {str(key): repr(value) for key, value in details.items()}
+    return dict(details)
+
+
+def _error_category(exc: BaseException) -> str:
+    """Which error contract (if any) the child exception belongs to."""
+
+    if isinstance(exc, AppError):
+        return "app"
+    if isinstance(exc, PipelineError):
+        return "pipeline"
+    return "other"
+
+
+def _worker_error_payload(exc: BaseException) -> dict[str, Any]:
+    """A picklable description of a child exception, traceback included."""
+
+    return {
+        "kind": "ingestion_worker_error",
+        "version": 1,
+        "category": _error_category(exc),
+        "exception_type": type(exc).__name__,
+        "exception_module": type(exc).__module__,
+        "message": str(exc) or type(exc).__name__,
+        "code": str(getattr(exc, "code", "") or ""),
+        "retryable": bool(getattr(exc, "retryable", False)),
+        "status_code": getattr(exc, "status_code", None),
+        "details": _portable_details(getattr(exc, "details", None)),
+        # Bounded: a runaway traceback must not fill the pipe.
+        "traceback": "".join(
+            traceback.format_exception(type(exc), exc, exc.__traceback__)
+        )[-8000:],
+    }
+
+
 def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
     cancel_event = threading.Event()
     request.cancel_event = cancel_event
@@ -135,21 +206,49 @@ def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
         daemon=True,
     ).start()
     try:
-        conn.send(("ok", fn(request)))
-    except BaseException as exc:  # noqa: BLE001
         try:
-            conn.send(("error", exc))
-        except BaseException:  # noqa: BLE001
-            pass
+            payload = ("ok", fn(request))
+        except BaseException as exc:  # noqa: BLE001
+            # Always leave the traceback in the parent's stderr (the parent
+            # inherits it), even if the pipe is gone.
+            traceback.print_exception(
+                type(exc), exc, exc.__traceback__, file=sys.stderr
+            )
+            payload = ("error", _worker_error_payload(exc))
+        try:
+            conn.send(payload)
+        except BaseException as exc:  # noqa: BLE001
+            # The result or the exception could not be serialized/sent.  Try a
+            # minimal textual error before closing, so the parent does not
+            # only see EOF.
+            traceback.print_exception(
+                type(exc), exc, exc.__traceback__, file=sys.stderr
+            )
+            fallback = IngestionWorkerCrashed(
+                "The ingestion worker could not send its result.",
+                details={
+                    "stage": "send",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            )
+            try:
+                conn.send(("error", _worker_error_payload(fallback)))
+            except BaseException:  # noqa: BLE001 - the pipe is unusable
+                pass
     finally:
         control.close()
         conn.close()
 
 
 def _finish_worker(process, on_finished) -> None:
-    process.join()
-    process.close()
-    on_finished()
+    try:
+        process.join()
+        process.close()
+    finally:
+        # The registry entry must be released even if the process object is
+        # already gone; otherwise the paper is stuck in "processing" forever.
+        on_finished()
 
 
 def _release_when_stopped(process, on_finished) -> None:
@@ -173,7 +272,7 @@ def _stop_worker(
 ) -> None:
     try:
         cancel_sender.send("cancel")
-    except (BrokenPipeError, EOFError, OSError):
+    except (BrokenPipeError, EOFError, OSError, ValueError):
         pass
     process.join(cancel_grace)
     if process.is_alive():
@@ -182,6 +281,70 @@ def _stop_worker(
     if process.is_alive():
         process.kill()
         process.join(kill_grace)
+
+
+def _signal_name(number: int) -> str | None:
+    try:
+        return signal.Signals(number).name
+    except ValueError:
+        return None
+
+
+def _exit_details(exitcode: int | None) -> dict[str, Any]:
+    details: dict[str, Any] = {"worker_exit_code": exitcode}
+    if exitcode is not None and exitcode < 0:
+        details["worker_terminated_by_signal"] = True
+        details["worker_signal"] = _signal_name(-exitcode)
+    return details
+
+
+def _exit_summary(exitcode: int | None) -> str:
+    if exitcode is None:
+        return "worker still running"
+    if exitcode < 0:
+        name = _signal_name(-exitcode)
+        return f"exit code {exitcode}" + (f", signal {name}" if name else "")
+    return f"exit code {exitcode}"
+
+
+def _raise_worker_error(payload: Any, *, exitcode: int | None) -> None:
+    """Re-raise a child failure in the parent with its original semantics."""
+
+    # Older workers sent the exception object itself.
+    if isinstance(payload, BaseException):
+        raise payload
+    if not isinstance(payload, dict):
+        raise IngestionWorkerCrashed(
+            "The ingestion worker returned an unreadable error.",
+            details={"payload": repr(payload)[:500], **_exit_details(exitcode)},
+        )
+    message = str(payload.get("message") or "Ingestion worker failed.")
+    code = str(payload.get("code") or "")
+    details = dict(payload.get("details") or {})
+    details["worker_exception_type"] = payload.get("exception_type")
+    details["worker_exception_module"] = payload.get("exception_module")
+    details.update(_exit_details(exitcode))
+    if payload.get("traceback"):
+        details["worker_traceback"] = payload["traceback"]
+    category = payload.get("category")
+    if category == "app":
+        # Preserve AppError status semantics (e.g. 503 unavailable, 422).
+        raise AppError(
+            message,
+            code=code or None,
+            status_code=payload.get("status_code") or None,
+            details=details,
+        )
+    if code or category == "pipeline":
+        # The child raised an ingestion-contract error: keep its code and
+        # retryability so the API maps it exactly as before.
+        raise IngestionError(
+            message,
+            code=code or "pipeline_failed",
+            retryable=bool(payload.get("retryable")),
+            details=details,
+        )
+    raise IngestionWorkerCrashed(message, details=details)
 
 
 def _run_with_deadline(
@@ -202,21 +365,34 @@ def _run_with_deadline(
         name="ingestion-worker",
         daemon=True,
     )
+    started = time.monotonic()
     try:
         process.start()
-    except BaseException:
+    except BaseException as exc:
         receiver.close()
         sender.close()
         cancel_receiver.close()
         cancel_sender.close()
         on_finished()
+        if isinstance(exc, Exception):
+            # e.g. the request or the pipeline is not picklable for the
+            # worker: report that, instead of a generic 500 later.
+            raise IngestionWorkerCrashed(
+                "The ingestion worker could not be started.",
+                details={
+                    "stage": "start",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            ) from exc
         raise
     sender.close()
     cancel_receiver.close()
 
+    released = False
     try:
-        completed = receiver.poll(deadline_seconds)
-        if not completed:
+        if not receiver.poll(deadline_seconds):
+            elapsed = time.monotonic() - started
             _stop_worker(
                 process,
                 cancel_sender,
@@ -224,13 +400,34 @@ def _run_with_deadline(
                 kill_grace_seconds,
             )
             _release_when_stopped(process, on_finished)
-            raise IngestionDeadlineExceeded()
+            released = True
+            raise IngestionDeadlineExceeded(
+                deadline_seconds=deadline_seconds,
+                elapsed_seconds=elapsed,
+            )
         try:
-            status, payload = receiver.recv()
+            message = receiver.recv()
         except EOFError as exc:
+            # Every write end closed without a complete message.  Stop any
+            # lingering worker, then report *why* it died (exit code/signal)
+            # instead of surfacing a bare EOFError.
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            exitcode = process.exitcode
             _release_when_stopped(process, on_finished)
+            released = True
             raise IngestionWorkerCrashed(
-                "Ingestion worker exited without returning a result."
+                "The ingestion worker exited without returning a result "
+                f"({_exit_summary(exitcode)}).",
+                details={
+                    "stage": "receive",
+                    "cause": "EOFError",
+                    **_exit_details(exitcode),
+                },
             ) from exc
         except Exception as exc:
             _stop_worker(
@@ -239,16 +436,54 @@ def _run_with_deadline(
                 cancel_grace_seconds,
                 kill_grace_seconds,
             )
+            exitcode = process.exitcode
             _release_when_stopped(process, on_finished)
+            released = True
             raise IngestionWorkerCrashed(
-                "Ingestion worker returned an unreadable result."
+                "The ingestion worker returned an unreadable result.",
+                details={
+                    "stage": "receive",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                    **_exit_details(exitcode),
+                },
             ) from exc
 
         process.join(kill_grace_seconds)
+        exitcode = process.exitcode
         _release_when_stopped(process, on_finished)
+        released = True
+
+        if not (
+            isinstance(message, tuple)
+            and len(message) == 2
+            and message[0] in {"ok", "error"}
+        ):
+            raise IngestionWorkerCrashed(
+                "The ingestion worker returned a malformed message.",
+                details={
+                    "payload_type": type(message).__name__,
+                    **_exit_details(exitcode),
+                },
+            )
+        status, payload = message
         if status == "error":
-            raise payload
+            _raise_worker_error(payload, exitcode=exitcode)
         return payload
+    except (IngestionWorkerCrashed, IngestionDeadlineExceeded):
+        raise
+    except BaseException:
+        # Unexpected interruption (e.g. KeyboardInterrupt): never leave an
+        # orphaned worker or a held registry entry behind.
+        if not released:
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+        raise
     finally:
         receiver.close()
         cancel_sender.close()
@@ -541,6 +776,37 @@ class LibraryService:
                     details=exc.details,
                 ) from exc
             return response
+        except IngestionWorkerCrashed as exc:
+            logger.exception("Ingestion worker failed for paper %s", paper.id)
+            elapsed = int((time.perf_counter() - started_at) * 1000)
+            # Only observable worker facts: tracebacks stay in the server log.
+            details = {
+                "paper_id": str(paper.id),
+                **{
+                    key: exc.details[key]
+                    for key in (
+                        "stage",
+                        "cause",
+                        "worker_exit_code",
+                        "worker_signal",
+                        "worker_terminated_by_signal",
+                        "worker_exception_type",
+                    )
+                    if key in exc.details
+                },
+            }
+            self._fail(
+                paper,
+                exc.message,
+                code="internal_error",
+                processing_time_ms=elapsed,
+            )
+            raise AppError(
+                "Ingestion failed unexpectedly.",
+                code="internal_error",
+                status_code=500,
+                details=details,
+            ) from exc
         except Exception as exc:
             logger.exception("Unexpected ingestion failure for paper %s", paper.id)
             elapsed = int((time.perf_counter() - started_at) * 1000)

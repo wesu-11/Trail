@@ -124,9 +124,15 @@ class Settings(BaseSettings):
     embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"
-    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION.
-    chunking_version: str = "v2"
+    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION. v4 changed
+    # chunk boundaries, so it is part of index_version and papers indexed
+    # with an older version must be re-ingested before they are searchable.
+    chunking_version: str = "v4"
     text_normalization_version: str = "v1"
+    # When set, used verbatim as index_version: derived inputs (including
+    # chunking_version) then no longer invalidate stored indexes, so the
+    # operator must rotate this value when they change. See
+    # docs/ingestion.md ("Index version override").
     index_version_override: str | None = None
 
     llm_provider: str = "gemini"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
@@ -71,6 +72,13 @@ class FakeIngestion:
         self.parser_name = "fake-parser"
         self.parser_version = "1.0"
         self.duplicate_chunk_index = False
+        # Worker-failure simulation: hard-exit the child, kill it with a
+        # signal, make the raised exception unpicklable *after* it reached
+        # the child, or return a result that cannot be pickled back.
+        self.exit_code: int | None = None
+        self.kill_signal: int | None = None
+        self.unpicklable_error = False
+        self.unpicklable_result = False
         self.started = manager.Event() if manager else threading.Event()
         self.finished = manager.Event() if manager else threading.Event()
         self.finished.set()
@@ -99,7 +107,15 @@ class FakeIngestion:
                 else:
                     time.sleep(self.delay)
             request.raise_if_cancelled()
+            if self.kill_signal is not None:
+                os.kill(os.getpid(), self.kill_signal)
+            if self.exit_code is not None:
+                os._exit(self.exit_code)
             if self.error is not None:
+                if self.unpicklable_error:
+                    # Attach a lock in the child only: the exception travels
+                    # to the worker fine, but cannot be pickled back.
+                    self.error.extra_state = threading.Lock()
                 raise self.error
             embedding_dim = self._metadata("embedding_dim", 384)
             chunks = []
@@ -132,12 +148,16 @@ class FakeIngestion:
                 embedding_dim=embedding_dim,
                 embedding_normalized=self._metadata("embedding_normalized", True),
                 index_version=self._metadata(
-                    "index_version", "minilm-l6-v2__dim384__chunk-v2"
+                    "index_version", "minilm-l6-v2__dim384__chunk-v4"
                 ),
-                chunking_version=self._metadata("chunking_version", "v2"),
+                chunking_version=self._metadata("chunking_version", "v4"),
                 page_count=8,
                 references=["Reference one", "Reference two"],
-                warnings=list(self.warnings),
+                warnings=(
+                    [threading.Lock()]
+                    if self.unpicklable_result
+                    else list(self.warnings)
+                ),
                 processing_time_ms=250,
                 parser_name=self.parser_name,
                 parser_version=self.parser_version,

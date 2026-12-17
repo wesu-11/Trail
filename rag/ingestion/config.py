@@ -19,7 +19,16 @@ DEFAULT_CHUNK_MAX_TOKENS = MINILM_MAX_SEQUENCE_LENGTH - MINILM_SPECIAL_TOKENS
 DEFAULT_CHUNK_OVERLAP_TOKENS = 25
 # v2: section-run chunking, table-aware splitting/flags, front-matter and
 # inline-abstract materialisation, and heading/dehyphenation fixes.
-DEFAULT_CHUNKING_VERSION = "v2"
+# v4: exact tokenizer by default when the embedder provides one, Unicode
+# sentence boundaries, verified character bisection for oversized words, and
+# whitespace-preserving spans (sentence/word/line segments partition each
+# section run instead of dropping separators at chunk boundaries). An
+# earlier unmerged development version of this work was labelled v3 but was
+# never released from main (v2); v4 additionally guarantees that any index
+# created from that intermediate code cannot be mixed with this one.
+# Changing this invalidates stored indexes: existing papers must be
+# re-ingested (force reprocessing) before they are searchable again.
+DEFAULT_CHUNKING_VERSION = "v4"
 DEFAULT_TEXT_NORMALIZATION_VERSION = "v1"
 DEFAULT_EMBEDDING_INPUT_POLICY = "plain-text"
 DEFAULT_MIN_BODY_CHARS = 200

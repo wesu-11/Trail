@@ -96,7 +96,7 @@ def _seed_session_paper(
             embedding_revision="test-revision",
             embedding_dim=384,
             embedding_normalized=True,
-            chunking_version="v2",
+            chunking_version=settings.chunking_version,
             index_version=settings.index_version,
             status="extracted",
         )
@@ -115,7 +115,7 @@ def _seed_session_paper(
             embedding_dim=384,
             embedding_normalized=True,
             index_version=settings.index_version,
-            chunking_version="v2",
+            chunking_version=settings.chunking_version,
         )
         session.add(chunk)
         session.commit()

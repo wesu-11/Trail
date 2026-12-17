@@ -190,6 +190,50 @@ def test_add_ready_paper_with_stale_index_returns_422(
     assert len(bundle.ingestion.calls) == 1
 
 
+def test_pinned_index_version_override_reuses_paper_despite_chunking_change(
+    client, ready_paper, settings, bundle, db_session
+):
+    # Simulate a paper indexed before a chunking change, with the operator
+    # pinning index_version to that paper's version. The pin wins over the
+    # derived (v4) version: the ready paper is reused without re-ingestion
+    # even though settings.chunking_version no longer matches the paper's
+    # chunking, and search still serves it. This is the documented footgun:
+    # changing chunking_version alone does not invalidate pinned indexes.
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.index_version = "pinned-v2"
+    db_session.commit()
+    settings.index_version_override = "pinned-v2"
+    assert settings.chunking_version == "v4"
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200, response.text
+    assert response.json()["reused"] is True
+    assert len(bundle.ingestion.calls) == 1
+
+    search = client.post(
+        "/api/v1/search",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "query": "dropout rate",
+            "limit": 1,
+        },
+    )
+    assert search.status_code == 200, search.text
+
+
+def test_changing_index_version_override_invalidates_paper(
+    client, ready_paper, settings, bundle
+):
+    # Rotating (or newly pinning) the override is what invalidates: the
+    # derived v4 paper no longer matches the pinned current version.
+    settings.index_version_override = "pinned-other"
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "index_version_mismatch"
+    assert len(bundle.ingestion.calls) == 1
+
+
 def test_reprocessing_unchanged_content_reuses_ids_and_answers(
     client, ready_paper, bundle, db_session
 ):
