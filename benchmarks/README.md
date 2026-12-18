@@ -35,12 +35,27 @@ and must never be pointed at production Supabase or any shared database.
 Example disposable cluster:
 
 ```bash
-mkdir -p /tmp/opencode/trail-pg /tmp/opencode/trail-pg-sock
-initdb -D /tmp/opencode/trail-pg -A trust -U trail
-pg_ctl -D /tmp/opencode/trail-pg \
-  -o "-p 55432 -k /tmp/opencode/trail-pg-sock -h 127.0.0.1" start
+# Create an isolated temporary PostgreSQL cluster for benchmarking.
+PG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/trail-bench-pg.XXXXXX")"
+mkdir -p "$PG_TMP/data" "$PG_TMP/socket"
+
+initdb -D "$PG_TMP/data" -A trust -U trail
+
+pg_ctl -D "$PG_TMP/data" \
+  -o "-p 55432 -k $PG_TMP/socket -h 127.0.0.1" \
+  -l "$PG_TMP/postgres.log" start
+
 createdb -h 127.0.0.1 -p 55432 -U trail trail_test
-psql -h 127.0.0.1 -p 55432 -U trail -d trail_test -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+psql -h 127.0.0.1 -p 55432 -U trail -d trail_test \
+  -c "CREATE EXTENSION IF NOT EXISTS vector"
+```
+
+After benchmarking, stop and remove the temporary cluster:
+
+```bash
+pg_ctl -D "$PG_TMP/data" stop
+rm -rf "$PG_TMP"
 ```
 
 ## Running
