@@ -83,13 +83,128 @@ between embedding batches. It raises `IngestionError` with a stable code
 `[CLS]`/`[SEP]` special tokens. The default chunk text budget is therefore
 `256 - 2 = 254` tokens. When the `section-context` embedding policy is used, the
 chunker additionally reserves the title/section-path tokens. The pipeline verifies
-every embedding input (`text + context + special tokens <= 256`) and raises
-`embedding_input_too_long` instead of truncating. Embedding is batched
-(`embedding_batch_size`, default 32) so progress can be checked and partial
-failures are explicit.
+every embedding input (`text + context + special tokens <= 256`) immediately
+before each embedding batch and raises `embedding_input_too_long` instead of
+truncating. Embedding is batched (`embedding_batch_size`, default 32) so progress
+can be checked and partial failures are explicit.
 
-The token counter is a conservative approximation (about four characters per word
-token plus one token per punctuation mark); a real tokenizer can be injected.
+When the embedder exposes the model tokenizer (`MiniLMEmbedder.count_tokens` /
+`count_input_tokens`), the chunker and the final gate use it by default, so the
+256-token limit is enforced against the real WordPiece segmentation including
+special tokens. The approximation (about four characters per word token plus one
+token per punctuation mark) remains only as a fallback for embedders without a
+tokenizer. The chunking policy is `v4` (exact tokenizer default, Unicode sentence
+boundaries, verified bisection of oversized words, and whitespace-preserving
+spans: sentence, word and line segments partition each section run, so the
+separators between chunks are covered instead of dropped). Because chunking is
+part of `index_version`, papers indexed with an older chunking version (`v2`
+on main, or the never-released intermediate build labelled `v3`) are not
+searchable until they are re-ingested (force reprocessing).
+
+### Index version override (`INDEX_VERSION_OVERRIDE`)
+
+By default `index_version` is derived from the embedding model, revision,
+dimension, normalization, chunking version, text-normalization version and
+embedding input policy, so changing any of them invalidates stored indexes.
+Setting `INDEX_VERSION_OVERRIDE` replaces that derivation entirely: the
+override string is used verbatim for every paper, document and chunk, and
+changes to the derived inputs no longer change `index_version`.
+
+Operational consequences while an override is pinned:
+
+- A chunking or embedding change alone does **not** invalidate existing
+  papers: they are reused on add and remain searchable, even though their
+  chunk boundaries predate the change.
+- Papers ingested before and after such a change then share one
+  `index_version` with different chunk boundaries; only the stored
+  `chunking_version` column distinguishes them.
+- To invalidate pinned indexes, rotate `INDEX_VERSION_OVERRIDE` to a new
+  value (or unset it to return to the derived version) in the same deploy
+  as the configuration change, then force re-ingestion.
+- An empty override value is treated as unset (the derived version is used).
+
+The override exists to pin an externally managed index identity; it is not a
+substitute for versioning chunking changes.
+
+## Embedding model lifecycle
+
+One `MiniLMEmbedder` is built per process by `rag.services.build_services`
+and shared by ingestion, Search and Ask. Loading is lazy and thread-safe:
+the process-local cache (keyed by model/revision/device) loads exactly once
+even under concurrent first requests, and `load_state()` exposes
+loaded/load-count/last-error without triggering a load. Concurrent encodes
+are bounded (`EMBEDDING_INFERENCE_CONCURRENCY`, default 4) by one shared
+semaphore around `model.encode` - it does not reserve slots per caller;
+ingestion, Search and Ask compete first-come. Under a genuine 1 GiB / 2-vCPU
+cgroup, 4 permits reduced Search-during-ingestion p50 from 780 ms to 150 ms
+(p95 876 -> 735 ms) and Search embedding wait p95 from 844 ms to 57 ms, at
+the cost of ingestion p50 1.67 -> 1.84 s (+10 %); peak cgroup memory
+(~614-635 MiB) and CPU throttling stayed negligible. Use 2 only when CPU
+headroom matters more than interactive latency.
+
+At FastAPI startup the lifespan starts a background warm-up thread (unless
+`EMBEDDING_WARM_UP=false`): it never blocks readiness, failures are logged
+and retried on first use, and a racing first request shares the same load
+through the init lock. Shutdown is ordered against that thread with
+separate lifecycle/init locks: `close()` marks the embedder closed without
+waiting for any in-progress load/download (terminal for the instance; a
+load that finishes afterwards discards its result instead of publishing
+it, and a not-yet-started or lock-waiting warm-up fails with
+`embedding_closed`), then the lifespan joins the warm-up threads with a
+bounded timeout. No new load can start after close; a load/download already
+in progress may finish later, but its result is discarded and cannot enter
+the cache. A stalled warm-up cannot block lifespan shutdown indefinitely.
+The settled cost measured
+locally was ~2.4s cold load (dominated by torch import) and ~526 MiB RSS
+once loaded.
+
+**In-process worker (current):** ingestion runs in the API process's durable
+job worker and shares the single loaded MiniLM embedder with Search/Ask
+(`ingestion_concurrency=1`), so there is no per-ingestion child-process model
+reload. The legacy forkserver path is retained only for tests/tooling.
+uvicorn must run exactly one worker (see `Dockerfile`). Task 9 measured this
+architecture locally inside a genuine 1 GiB cgroup (`MemoryMax=1G`, swap
+disabled, `CPUQuota=200%`, 2-CPU affinity) with the benchmark suite: peak
+cgroup memory was 645 MiB (676,839,424 bytes) across cold start, repeated
+ingestion, Search/Ask and concurrent ingestion, with no OOM and ~2 ms of CPU
+throttling. That is local evidence using synthetic PDFs and a mock generator
+- not a staging or production measurement. See `benchmarks/README.md`; keep
+headroom and re-run in staging before raising limits.
+
+Torch compute threads are capped (`EMBEDDING_TORCH_THREADS`, default auto:
+CPU affinity capped at 4). Model **weights** are cached on disk separately
+from in-memory reuse. To make the cache survive deploys on Railway:
+
+1. Create a Railway **persistent volume** and mount it at an absolute path,
+   e.g. `/data`.
+2. Set `DATA_DIR` to that exact mount path (e.g. `DATA_DIR=/data`).
+   A relative `DATA_DIR=./data` lives in the ephemeral container filesystem
+   and does **not** survive deploy replacement — weights (and stored PDFs)
+   are lost and re-downloaded. Do not rely on it in production.
+3. Weights then land in `$DATA_DIR/huggingface`. Alternatively set
+   `EMBEDDING_CACHE_DIR` to an absolute directory on the volume; a preset
+   `HF_HOME`/`SENTENCE_TRANSFORMERS_HOME` is respected instead.
+
+At startup the backend logs the resolved configuration (paths and model
+identity only, never secrets), e.g. `Embedding model configured: model=…
+resolved_cache_dir='/data/huggingface' data_dir='/data' …`, and each load
+logs `resolved_cache_dir=…`. An unusable cache directory fails the load
+with an actionable `embedding_failed` error carrying the path and a hint.
+The first process on a fresh volume downloads the pinned revision once;
+later deploys reuse it.
+
+`scripts/measure_embedding_memory.py` and `benchmarks/run_benchmarks.py`
+report process RSS/PSS and cgroup measurements with distinct meanings. All
+memory values are MiB (2**20 bytes). Per-process RSS/PSS fields are current
+snapshots; process peak RSS is a high-water mark since that process started.
+Summed process-tree RSS double-counts shared pages. PSS apportions shared
+pages and excludes page cache, so it is an estimate, **not** container
+usage: in the Task 9 capped run the final PSS snapshot (≈692 MiB) exceeded
+cgroup `memory.current` (≈525 MiB). Cgroup `memory.current`/`memory.peak`
+together with the readable `memory.max` is the deployment-relevant number;
+peak is cumulative since cgroup creation, so use a fresh scope per
+scenario. The configured cgroup limit must be verified inside the run before
+making any 1 GiB safety claim.
 
 ## Parser selection
 

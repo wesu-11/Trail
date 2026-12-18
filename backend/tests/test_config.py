@@ -18,6 +18,13 @@ SUPPORTED_ENV_VARS = {
     "GEMINI_API_KEY",
     "LLM_PROVIDER",
     "LLM_MODEL",
+    "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_ATTEMPTS",
+    "LLM_RETRY_BACKOFF_SECONDS",
+    "LLM_RETRY_MAX_BACKOFF_SECONDS",
+    "ASK_CONTEXT_MAX_CHUNKS",
+    "ASK_CONTEXT_TOKEN_BUDGET",
+    "ANSWER_REPAIR_ENABLED",
     "CORS_ORIGINS",
     "DATA_DIR",
 }
@@ -35,6 +42,13 @@ def isolated_settings(
         "GEMINI_API_KEY",
         "LLM_PROVIDER",
         "LLM_MODEL",
+        "LLM_TIMEOUT_SECONDS",
+        "LLM_MAX_ATTEMPTS",
+        "LLM_RETRY_BACKOFF_SECONDS",
+        "LLM_RETRY_MAX_BACKOFF_SECONDS",
+        "ASK_CONTEXT_MAX_CHUNKS",
+        "ASK_CONTEXT_TOKEN_BUDGET",
+        "ANSWER_REPAIR_ENABLED",
         "CORS_ORIGINS",
         "DATA_DIR",
     ):
@@ -178,6 +192,54 @@ def test_llm_provider_and_model_from_environment(
     assert settings.llm_model == "models/gemini-test"
 
 
+def test_llm_timeout_and_retry_defaults() -> None:
+    settings = Settings(database_url="sqlite://")
+    assert settings.llm_timeout_seconds == 30.0
+    assert settings.llm_max_attempts == 2
+    assert settings.llm_retry_backoff_seconds == 1.0
+    assert settings.llm_retry_max_backoff_seconds == 8.0
+    # Default worst-case generation budget documented in .env.example.
+    assert (
+        settings.llm_timeout_seconds * settings.llm_max_attempts
+        + settings.llm_retry_max_backoff_seconds
+    ) == 68.0
+
+
+def test_llm_timeout_and_retry_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12")
+    monkeypatch.setenv("LLM_MAX_ATTEMPTS", "3")
+    monkeypatch.setenv("LLM_RETRY_BACKOFF_SECONDS", "0.25")
+    monkeypatch.setenv("LLM_RETRY_MAX_BACKOFF_SECONDS", "4")
+    settings = get_settings()
+    assert settings.llm_timeout_seconds == 12.0
+    assert settings.llm_max_attempts == 3
+    assert settings.llm_retry_backoff_seconds == 0.25
+    assert settings.llm_retry_max_backoff_seconds == 4.0
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"llm_timeout_seconds": 0},
+        {"llm_timeout_seconds": -1},
+        {"llm_timeout_seconds": float("nan")},
+        {"llm_timeout_seconds": float("inf")},
+        {"llm_max_attempts": 0},
+        {"llm_max_attempts": 11},
+        {"llm_retry_backoff_seconds": -0.1},
+        {"llm_retry_backoff_seconds": float("nan")},
+        {"llm_retry_max_backoff_seconds": -1},
+        {"llm_retry_max_backoff_seconds": float("inf")},
+    ],
+)
+def test_llm_timeout_and_retry_validation(kwargs) -> None:
+    with pytest.raises(ValueError):
+        Settings(database_url="sqlite://", **kwargs)
+
+
 # -- .env resolution independent of the working directory --------------------
 
 
@@ -240,6 +302,11 @@ def test_settings_loads_explicit_env_file_from_any_cwd(
 )
 def test_cors_origins_parsing(raw: str, expected: list[str]) -> None:
     assert Settings(cors_origins=raw).cors_origins == expected
+
+
+def test_ingestion_concurrency_is_restricted_to_one_thread() -> None:
+    with pytest.raises(ValueError, match="INGESTION_CONCURRENCY must be 1"):
+        Settings(ingestion_concurrency=2)
 
 
 def test_root_env_example_lists_only_supported_variables() -> None:

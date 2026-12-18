@@ -573,6 +573,333 @@ def test_table_row_ending_with_period_is_recognised() -> None:
     assert _looks_like_table_row("ResNet-50 25.6 4.1 1226 79.1")
 
 
+# -- unicode, overlap and exact-limit regressions --------------------------
+
+
+def test_unicode_sentence_boundaries_preserve_text() -> None:
+    paragraph = (
+        "这是一个很长的句子，用来测试中文分句。第二个句子也很长！"
+        "And a Latin sentence follows? نعم، هذه جملة عربية طويلة؟"
+    )
+    document = _document([("body", "1 Intro", [paragraph])])
+    config = IngestionConfig(chunk_max_tokens=60, chunk_overlap_tokens=0)
+    chunks = SectionAwareChunker(config, token_counter=_char_counter).chunk(document)
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert document.text[chunk.char_start : chunk.char_end] == chunk.text
+        assert _char_counter(chunk.text) <= 60
+    joined = "".join(chunk.text for chunk in chunks)
+    for piece in (
+        "这是一个很长的句子",
+        "第二个句子也很长",
+        "Latin sentence follows",
+        "جملة عربية طويلة",
+    ):
+        assert piece in joined
+
+
+def _quadratic_counter(text: str) -> int:
+    """Deliberately non-additive: the joined span costs more than its parts."""
+
+    return len(text) ** 2
+
+
+def test_oversized_word_split_verifies_the_joined_count() -> None:
+    word = "abcdefghij" * 5
+    document = _document([("body", "1 Intro", [word])])
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=20, chunk_overlap_tokens=0),
+        token_counter=_quadratic_counter,
+    ).chunk(document)
+
+    assert len(chunks) > 1
+    # Per-character counting would accept 20-char pieces (400 > 20 tokens);
+    # the verified bisection only emits spans measured as a whole.
+    assert all(_quadratic_counter(chunk.text) <= 20 for chunk in chunks)
+    assert "".join(chunk.text for chunk in chunks) == word
+
+
+def test_overlap_chunks_respect_the_exact_token_limit() -> None:
+    document = _document(
+        [("body", "1 Intro", [" ".join(_sentence(i) for i in range(40))])]
+    )
+    config = IngestionConfig(chunk_max_tokens=80, chunk_overlap_tokens=40)
+    chunks = SectionAwareChunker(config, token_counter=_wordpiece_like).chunk(document)
+
+    assert len(chunks) >= 3
+    assert all(_wordpiece_like(chunk.text) <= 80 for chunk in chunks)
+    assert any(
+        second.char_start < first.char_end
+        for first, second in zip(chunks, chunks[1:], strict=False)
+    )
+
+
+def test_hard_split_preserves_section_page_and_offsets() -> None:
+    words = " ".join(f"word{index}" for index in range(200))
+    document = _document([("body", "1 Intro", [words])])
+    document.blocks[1].page = 3
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=15, chunk_overlap_tokens=0)
+    ).chunk(document)
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert document.text[chunk.char_start : chunk.char_end] == chunk.text
+        assert chunk.section_path == "1 Intro"
+        assert chunk.page_start == 3
+        assert chunk.page_end == 3
+        assert chunk.token_count <= 15
+    chunk_words = {word for chunk in chunks for word in chunk.text.split()}
+    assert set(words.split()) <= chunk_words
+
+
+# -- complete source coverage -------------------------------------------------
+#
+# Chunk spans within one section run must cover the whole run: the union of
+# [char_start, char_end) ranges (overlap allowed) has to contain every
+# character of the run, whitespace and separators included.  Headings and
+# excluded sections are the only text outside a run.
+
+
+def _covered_runs(document: StructuredDocument) -> list[tuple[int, int]]:
+    """Contiguous body runs per section path, derived independently here."""
+
+    runs: list[tuple[int, int]] = []
+    run_start: int | None = None
+    run_end = 0
+    run_path: str | None = None
+    for block in document.blocks:
+        if (
+            run_start is not None
+            and block.block_type == "body"
+            and block.section_path == run_path
+        ):
+            run_end = block.char_end
+            continue
+        if run_start is not None:
+            runs.append((run_start, run_end))
+            run_start = None
+        if block.block_type == "body" and block.section_path in {
+            section.path
+            for section in document.sections
+            if section.kind in {"abstract", "body", "front_matter"}
+        }:
+            run_start = block.char_start
+            run_end = block.char_end
+            run_path = block.section_path
+        else:
+            run_path = None
+    if run_start is not None:
+        runs.append((run_start, run_end))
+    return runs
+
+
+def _assert_complete_coverage(
+    document: StructuredDocument, chunks: list, *, allow_overlap: bool = False
+) -> None:
+    covered = bytearray(len(document.text))
+    total = 0
+    for chunk in chunks:
+        assert document.text[chunk.char_start : chunk.char_end] == chunk.text
+        for position in range(chunk.char_start, chunk.char_end):
+            covered[position] = 1
+            total += 1
+    run_chars = sum(end - start for start, end in _covered_runs(document))
+    assert total >= run_chars  # overlap can only add covering characters
+    for start, end in _covered_runs(document):
+        missing = [position for position in range(start, end) if not covered[position]]
+        assert not missing, (
+            f"dropped source characters {missing[:10]}: "
+            f"{document.text[missing[0]]!r} in {document.text[start:end]!r}"
+            if missing
+            else ""
+        )
+    if not allow_overlap:
+        assert total == run_chars
+
+
+def test_sentence_spans_partition_the_source() -> None:
+    from rag.ingestion.chunking import _sentence_spans
+
+    text = "First sentence.\n\n\tSecond one!  Third?。第四句！ e.g. example stays."
+    spans = _sentence_spans(text, 10)
+    assert spans
+    assert spans[0][0] == 10
+    assert spans[-1][1] == 10 + len(text)
+    for (_, previous_end), (next_start, _) in zip(spans, spans[1:], strict=False):
+        assert next_start == previous_end
+    assert "".join(text[start - 10 : end - 10] for start, end in spans) == text
+
+
+def test_chunks_cover_whitespace_between_sentences_and_blocks() -> None:
+    document = _document(
+        [
+            (
+                "body",
+                "1 Intro",
+                [
+                    (
+                        "First sentence here.\n\n\tSecond sentence follows."
+                        "   \nThird one ends."
+                    ),
+                    (
+                        "New paragraph starts after a block separator."
+                        "\n\n\nLast line here."
+                    ),
+                ],
+            )
+        ]
+    )
+    for budget in (254, 8, 4):
+        chunks = SectionAwareChunker(
+            IngestionConfig(chunk_max_tokens=budget, chunk_overlap_tokens=0)
+        ).chunk(document)
+        _assert_complete_coverage(document, chunks)
+        if budget < 254:
+            assert len(chunks) > 1
+
+
+def test_hard_split_covers_separators_between_words_and_lines() -> None:
+    paragraph = "word0  word1\tword2\nword3\n\nword4 word5 word6 word7 word8 word9"
+    document = _document([("body", "1 Intro", [paragraph])])
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=3, chunk_overlap_tokens=0)
+    ).chunk(document)
+    assert len(chunks) > 3
+    _assert_complete_coverage(document, chunks)
+    assert "".join(chunk.text for chunk in chunks) == paragraph
+
+
+def test_chunks_cover_long_word_and_unicode_without_loss() -> None:
+    long_word = "x" * 400
+    unicode_paragraph = (
+        "这是一个很长的句子，用于测试中文分句是否完整保留！"
+        "And a Latin sentence follows? نعم، هذه جملة عربية طويلة؟"
+        " Ünïcödé—tokens🚀 and math softmax(QK^T/sqrt(d_k))."
+    )
+    document = _document([("body", "1 Intro", [f"{long_word} {unicode_paragraph}"])])
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=20, chunk_overlap_tokens=0),
+        token_counter=_char_counter,
+    ).chunk(document)
+    assert len(chunks) > 3
+    _assert_complete_coverage(document, chunks)
+    assert all(_char_counter(chunk.text) <= 20 for chunk in chunks)
+
+
+def test_coverage_spans_section_block_transitions() -> None:
+    document = _interleaved_document()
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=12, chunk_overlap_tokens=0)
+    ).chunk(document)
+    assert len(chunks) > 2
+    _assert_complete_coverage(document, chunks)
+    # The run between the parent blocks belongs to the child section only.
+    child_chunks = [
+        chunk for chunk in chunks if chunk.section_path == "1 Results > 1.1 Metrics"
+    ]
+    assert child_chunks
+    child_text = "".join(chunk.text for chunk in child_chunks)
+    assert "Child section prose" in child_text
+    assert "More child prose" in child_text
+    assert "Parent paragraph" not in child_text
+
+
+def test_coverage_with_intentional_overlap() -> None:
+    document = _document(
+        [("body", "1 Intro", [" ".join(_sentence(i) for i in range(40))])]
+    )
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=80, chunk_overlap_tokens=40)
+    ).chunk(document)
+    assert len(chunks) >= 3
+    assert any(
+        second.char_start < first.char_end
+        for first, second in zip(chunks, chunks[1:], strict=False)
+    )
+    _assert_complete_coverage(document, chunks, allow_overlap=True)
+
+
+# -- table line splitting with CRLF, trailing whitespace and blank lines ----
+
+
+def test_line_and_word_unit_spans_partition_crlf_text() -> None:
+    from rag.ingestion.chunking import _line_spans, _word_unit_spans
+
+    text = "Model-A 28 4.4   \r\n\r\n\tModel-B 50 8.5\t\r\nlast row 1.0 2.0  \r\n"
+    for spans in (_line_spans(text, 7), _word_unit_spans(text, 7)):
+        assert spans
+        assert spans[0][0] == 7
+        assert spans[-1][1] == 7 + len(text)
+        for (_, previous_end), (next_start, _) in zip(spans, spans[1:], strict=False):
+            assert next_start == previous_end
+        assert "".join(text[start - 7 : end - 7] for start, end in spans) == text
+
+
+def _crlf_table_document() -> StructuredDocument:
+    rows = [
+        "Model-A [10] 28 4.4 862 81.3   ",
+        "Model-B [11] 50 8.5 473 83.1\t",
+        "Model-C [12] 23 5.2 428 81.5  ",
+        "Model-D [13] 31 6.1 510 82.0",
+    ]
+    first_body = (
+        "We compare our model against strong baselines on ImageNet.\r\n"
+        "\r\n" + "\r\n".join(rows) + "\r\n\r\n"
+        "The improvement is consistent across every model size.\r\n"
+    )
+    second_body = (
+        "A separate appendix table follows for completeness.\r\n"
+        "Model-X [20] 99 9.9 999 90.1   \r\n"
+        "Model-Y [21] 88 8.8 888 89.2\t\r\n"
+        "\r\n"
+        "Appendix prose closes the section.\r\n\r\n"
+    )
+    return _document(
+        [
+            ("body", "4 Results", [first_body]),
+            ("body", "Appendix A", [second_body]),
+        ]
+    )
+
+
+def test_table_line_split_covers_crlf_trailing_ws_and_blank_lines() -> None:
+    document = _crlf_table_document()
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=40, chunk_overlap_tokens=0)
+    ).chunk(document)
+    assert len(chunks) > 2
+    # Every character of both section runs, CRLF pairs, trailing spaces/tabs
+    # and blank lines included, is covered exactly once (no overlap here).
+    _assert_complete_coverage(document, chunks)
+    # Rows are never cut mid-row, trailing whitespace before the CRLF intact.
+    original_lines = set(document.text.splitlines())
+    for chunk in chunks:
+        for line in chunk.text.splitlines():
+            if line.strip().startswith("Model-"):
+                assert line in original_lines
+    assert any("Model-A [10] 28 4.4 862 81.3   " in chunk.text for chunk in chunks)
+    assert any("\r\n\r\n" in chunk.text for chunk in chunks)
+
+
+def test_crlf_table_chunks_respect_section_boundaries() -> None:
+    document = _crlf_table_document()
+    chunks = SectionAwareChunker(
+        IngestionConfig(chunk_max_tokens=40, chunk_overlap_tokens=0)
+    ).chunk(document)
+    by_section = {
+        path: "".join(chunk.text for chunk in chunks if chunk.section_path == path)
+        for path in ("4 Results", "Appendix A")
+    }
+    assert "Model-A" in by_section["4 Results"]
+    assert "Model-A" not in by_section["Appendix A"]
+    assert "Model-X" in by_section["Appendix A"]
+    assert "Model-X" not in by_section["4 Results"]
+    assert all(chunk.section_path in by_section for chunk in chunks)
+    _assert_complete_coverage(document, chunks)
+
+
 def test_table_at_section_start_with_header_keeps_header_first() -> None:
     header = "Model Params FLOPs Throughput Top-1"
     rows = "\n".join(

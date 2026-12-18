@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from functools import lru_cache
@@ -117,17 +118,63 @@ class Settings(BaseSettings):
     ingestion_kill_grace_seconds: float = 1.0
     processing_stale_seconds: float = 600.0
 
+    # Durable PostgreSQL job queue + in-process ingestion worker.  The worker
+    # shares the already-loaded embedding model with Search/Ask (no second
+    # torch copy), so concurrency stays at 1 on a ~1 GB host: extra workers
+    # only double extraction buffers while contending for the same CPU and
+    # inference semaphore.  ``ingestion_worker_enabled=false`` leaves jobs
+    # queued (used by tests that drive the worker manually).
+    ingestion_worker_enabled: bool = True
+    ingestion_concurrency: int = 1
+    ingestion_poll_interval_seconds: float = 1.0
+    # A running job's lease must outlive the ingestion deadline plus slack
+    # for extraction stages that cannot be cancelled mid-flight.
+    ingestion_lease_seconds: float = 300.0
+    ingestion_max_attempts: int = 3
+    ingestion_retry_backoff_seconds: float = 30.0
+    ingestion_retry_max_backoff_seconds: float = 600.0
+    ingestion_reaper_interval_seconds: float = 30.0
+    ingestion_shutdown_grace_seconds: float = 10.0
+
     retrieval_candidate_limit: int = 10
+    # Ask context selection.  The token budget is measured with the RAG
+    # service's tokenizer against the fully rendered prompt; the defaults keep
+    # the previous 8 chunks / 6000 tokens.  One bounded repair is attempted
+    # only for a partially validated answer (some claims verified, some
+    # rejected); every repaired claim is revalidated against the same evidence.
+    ask_context_max_chunks: int = 8
+    ask_context_token_budget: int = 6000
+    answer_repair_enabled: bool = True
 
     embedding_model: Literal["all-MiniLM-L6-v2"] = MINILM_EMBEDDING_MODEL
     embedding_revision: str = MINILM_EMBEDDING_REVISION
     embedding_dim: Literal[384] = MINILM_EMBEDDING_DIM
     embedding_normalized: bool = True
     embedding_input_policy: str = "plain-text"
-    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION.
-    chunking_version: str = "v2"
+    # Must match rag.ingestion.config.DEFAULT_CHUNKING_VERSION. v4 changed
+    # chunk boundaries, so it is part of index_version and papers indexed
+    # with an older version must be re-ingested before they are searchable.
+    chunking_version: str = "v4"
     text_normalization_version: str = "v1"
+    # When set, used verbatim as index_version: derived inputs (including
+    # chunking_version) then no longer invalidate stored indexes, so the
+    # operator must rotate this value when they change. See
+    # docs/ingestion.md ("Index version override").
     index_version_override: str | None = None
+    # Embedding model lifecycle (see docs/ingestion.md "Embedding model
+    # lifecycle"): asynchronous warm-up at startup, on-disk weights cache,
+    # torch thread cap (0 = auto from CPU affinity, at most 4), and the
+    # bound on concurrent encodes in one process.
+    embedding_warm_up: bool = True
+    embedding_cache_dir: str | None = None
+    embedding_torch_threads: int = 0
+    embedding_inference_concurrency: int = 4
+
+    # PostgreSQL connection pool configuration.
+    # These values are tuned for Supabase (∼50–100 conn limit on free/Pro plans)
+    # and keep headroom for the in-process ingestion worker when enabled.
+    pg_pool_size: int = 5
+    pg_max_overflow: int = 10
 
     llm_provider: str = "gemini"
     # A real Gemini model ID (the resource name without the ``models/`` prefix
@@ -138,6 +185,14 @@ class Settings(BaseSettings):
     # whitespace-only values (the placeholder in .env.example) normalize to
     # None, i.e. "not configured" -- never a usable credential.
     gemini_api_key: SecretStr | None = None
+    # Per-attempt Gemini read timeout and bounded retry budget.  The total
+    # generation deadline (attempts + backoff) is derived in the provider;
+    # retries honor Retry-After but never sleep past that deadline, and
+    # permanent failures (auth/config) are never retried.
+    llm_timeout_seconds: float = 30.0
+    llm_max_attempts: int = 2
+    llm_retry_backoff_seconds: float = 1.0
+    llm_retry_max_backoff_seconds: float = 8.0
     # v2: strict verbatim/contiguous quote instructions in rag.context.
     prompt_version: str = "v2"
 
@@ -199,6 +254,60 @@ class Settings(BaseSettings):
             raise ValueError("SESSION_CLEANUP_BATCH_SIZE must be at least 1.")
         if self.session_cleanup_interval_seconds < 0:
             raise ValueError("SESSION_CLEANUP_INTERVAL_SECONDS must not be negative.")
+        if self.ingestion_concurrency != 1:
+            raise ValueError(
+                "INGESTION_CONCURRENCY must be 1; the in-process worker shares "
+                "the API process embedding model and extraction memory."
+            )
+        if self.ingestion_poll_interval_seconds <= 0:
+            raise ValueError(
+                "INGESTION_POLL_INTERVAL_SECONDS must be greater than zero."
+            )
+        if self.ingestion_lease_seconds <= 0:
+            raise ValueError("INGESTION_LEASE_SECONDS must be greater than zero.")
+        if self.ingestion_max_attempts < 1:
+            raise ValueError("INGESTION_MAX_ATTEMPTS must be at least 1.")
+        if self.ingestion_retry_backoff_seconds < 0:
+            raise ValueError("INGESTION_RETRY_BACKOFF_SECONDS must not be negative.")
+        if self.ingestion_retry_max_backoff_seconds < 0:
+            raise ValueError(
+                "INGESTION_RETRY_MAX_BACKOFF_SECONDS must not be negative."
+            )
+        if self.ingestion_reaper_interval_seconds <= 0:
+            raise ValueError(
+                "INGESTION_REAPER_INTERVAL_SECONDS must be greater than zero."
+            )
+        if self.ingestion_shutdown_grace_seconds < 0:
+            raise ValueError("INGESTION_SHUTDOWN_GRACE_SECONDS must not be negative.")
+        if self.ask_context_max_chunks < 1:
+            raise ValueError("ASK_CONTEXT_MAX_CHUNKS must be at least 1.")
+        if self.ask_context_token_budget < 1:
+            raise ValueError("ASK_CONTEXT_TOKEN_BUDGET must be at least 1.")
+        if not math.isfinite(self.llm_timeout_seconds) or self.llm_timeout_seconds <= 0:
+            raise ValueError(
+                "LLM_TIMEOUT_SECONDS must be a finite value greater than zero."
+            )
+        if self.llm_max_attempts < 1:
+            raise ValueError("LLM_MAX_ATTEMPTS must be at least 1.")
+        if self.llm_max_attempts > 10:
+            raise ValueError(
+                "LLM_MAX_ATTEMPTS must be at most 10; generation retries are "
+                "bounded to avoid retry storms and duplicate token spend."
+            )
+        if (
+            not math.isfinite(self.llm_retry_backoff_seconds)
+            or self.llm_retry_backoff_seconds < 0
+        ):
+            raise ValueError(
+                "LLM_RETRY_BACKOFF_SECONDS must be finite and not negative."
+            )
+        if (
+            not math.isfinite(self.llm_retry_max_backoff_seconds)
+            or self.llm_retry_max_backoff_seconds < 0
+        ):
+            raise ValueError(
+                "LLM_RETRY_MAX_BACKOFF_SECONDS must be finite and not negative."
+            )
         # Browsers reject SameSite=None cookies without Secure; an explicit
         # secure=false + samesite=none is a configuration error, not a
         # silently-different runtime behavior. (samesite=none with secure

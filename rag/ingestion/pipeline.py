@@ -14,6 +14,7 @@ is sent to the embedder.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -36,8 +37,14 @@ from rag.ingestion.structure import build_structured_document
 from rag.ingestion.tokens import TokenCounter, estimate_tokens
 from rag.ingestion.types import ChunkSpan, RawExtraction, StructuredDocument
 
+logger = logging.getLogger("trail.ingestion")
+
 _UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _PAGE_FAILURE_SUFFIX = "_extraction_failed"
+
+
+def _stage_ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
 
 
 def _safe_pdf_name(external_id: str) -> str:
@@ -59,7 +66,7 @@ class TrailIngestionPipeline:
         arxiv_client: ArxivClient | None = None,
         extractor: PdfExtractor | None = None,
         chunker: SectionAwareChunker | None = None,
-        token_counter: TokenCounter = estimate_tokens,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         self.config = config or IngestionConfig()
         self.embedder: Embedder = embedder or UnavailableEmbedder()
@@ -70,6 +77,12 @@ class TrailIngestionPipeline:
         )
         self.arxiv_client = arxiv_client
         self.extractor = extractor or PdfExtractor()
+        # The exact tokenizer is the only safe default when the embedder
+        # exposes one: the approximation underestimates WordPiece counts and
+        # let chunks exceed the 256-token limit in production.
+        if token_counter is None:
+            counter = getattr(self.embedder, "count_tokens", None)
+            token_counter = counter if callable(counter) else estimate_tokens
         self.token_counter = token_counter
         self.chunker = chunker or SectionAwareChunker(
             self.config, token_counter=token_counter
@@ -93,21 +106,46 @@ class TrailIngestionPipeline:
         check()
         self._check_normalization_version()
         self._check_embedding_limits()
+        stage_started = time.perf_counter()
         pdf_url, title = self._resolve_source(request, check)
         destination = Path(request.data_dir) / _safe_pdf_name(request.external_id)
         downloaded = self.downloader.download(pdf_url, destination, check=check)
+        logger.info(
+            "ingestion stage paper_id=%s stage=download ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         check()
 
+        stage_started = time.perf_counter()
         extraction = self.extractor.extract(
             downloaded.path, max_pages=self.config.max_pages
         )
+        logger.info(
+            "ingestion stage paper_id=%s stage=extract ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         self._check_partial_extraction(extraction)
         check()
+        stage_started = time.perf_counter()
         document = build_structured_document(extraction, self.config)
         self._check_text(document)
+        logger.info(
+            "ingestion stage paper_id=%s stage=structure ms=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+        )
         check()
 
+        stage_started = time.perf_counter()
         chunks = self.chunker.chunk(document, title=title)
+        logger.info(
+            "ingestion stage paper_id=%s stage=chunk ms=%s chunks=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+            len(chunks),
+        )
         if not chunks:
             raise IngestionError(
                 "No chunkable text found in PDF.",
@@ -116,7 +154,14 @@ class TrailIngestionPipeline:
             )
         check()
 
+        stage_started = time.perf_counter()
         vectors = self._embed(chunks, title, check)
+        logger.info(
+            "ingestion stage paper_id=%s stage=embed ms=%s chunks=%s",
+            request.paper_id,
+            _stage_ms(stage_started),
+            len(chunks),
+        )
         check()
 
         drafts = [
@@ -228,6 +273,14 @@ class TrailIngestionPipeline:
             section_path=chunk.section_path,
         )
 
+    def _count_input_tokens(self, text: str) -> int:
+        """Exact sequence length, special tokens included when possible."""
+
+        counter = getattr(self.embedder, "count_input_tokens", None)
+        if callable(counter):
+            return int(counter(text))
+        return self.token_counter(text) + self.config.special_tokens
+
     def _embed(
         self,
         chunks: list[ChunkSpan],
@@ -236,13 +289,21 @@ class TrailIngestionPipeline:
     ) -> list[list[float]]:
         texts = [self._embedding_input(chunk, title) for chunk in chunks]
         limit = self.embedder.max_tokens
-        for text in texts:
-            counted = self.token_counter(text) + self.config.special_tokens
+        # Final gate before any embedding work: every input is measured the
+        # way the model will see it (context + text + special tokens) and
+        # rejected, never truncated.
+        counts = [self._count_input_tokens(text) for text in texts]
+        for index, (chunk, counted) in enumerate(zip(chunks, counts, strict=True)):
             if counted > limit:
                 raise IngestionError(
                     "An embedding input exceeds the model's maximum length.",
                     code="embedding_input_too_long",
-                    details={"tokens": counted, "max_tokens": limit},
+                    details={
+                        "chunk_index": index,
+                        "section_path": chunk.section_path,
+                        "tokens": counted,
+                        "max_tokens": limit,
+                    },
                 )
 
         batch_size = self.config.embedding_batch_size
@@ -250,6 +311,18 @@ class TrailIngestionPipeline:
         for start in range(0, len(texts), batch_size):
             check()
             batch = texts[start : start + batch_size]
+            # Re-check the exact batch about to be handed to the provider.
+            for offset, counted in enumerate(counts[start : start + batch_size]):
+                if counted > limit:
+                    raise IngestionError(
+                        "An embedding input exceeds the model's maximum length.",
+                        code="embedding_input_too_long",
+                        details={
+                            "chunk_index": start + offset,
+                            "tokens": counted,
+                            "max_tokens": limit,
+                        },
+                    )
             try:
                 batch_vectors = self.embedder.embed_documents(batch)
             except IngestionError:

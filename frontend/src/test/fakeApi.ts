@@ -3,6 +3,7 @@ import { ApiError } from '../api/errors'
 import type {
   AddPaperResponse,
   AskResponse,
+  IngestionJobInfo,
   Citation,
   DiscoveryItem,
   DocumentInfo,
@@ -457,6 +458,25 @@ export function createFakeApi(options: FakeApiOptions = {}): TrailApi {
         processing_time_ms: processingTimeMs,
         error: null,
       }
+    },
+
+    async getIngestionJob(jobId): Promise<IngestionJobInfo> {
+      const record = [...records.values()].find((item) => item.paper_id === jobId)
+      if (!record) throw new ApiError(404, 'ingestion_job_not_found', 'Job not found.')
+      return {
+        job_id: jobId,
+        paper_id: record.paper_id,
+        status: record.status === 'ready' ? 'succeeded' : record.status === 'failed' ? 'failed' : 'running',
+        attempts: 1,
+        max_attempts: 3,
+        force: false,
+      }
+    },
+
+    async retryLibraryPaper(paperId): Promise<AddPaperResponse> {
+      const record = [...records.values()].find((item) => item.paper_id === paperId)
+      if (!record) throw new ApiError(404, 'paper_not_found', 'Paper not found.')
+      return this.addLibraryPaper(record.fixture.external_id)
     },
 
     async listLibrary(params = {}) {

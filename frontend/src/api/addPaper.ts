@@ -1,6 +1,6 @@
 import type { TrailApi } from './client'
 import { ApiError } from './errors'
-import type { AddPaperResponse } from './types'
+import type { AddPaperResponse, IngestionJobInfo } from './types'
 
 export interface AddRetryOptions {
   /** Total attempts including the first. Default 4. */
@@ -9,22 +9,59 @@ export interface AddRetryOptions {
   delayMs?: number
   /** Called after each 409 so the UI can show "still processing…". */
   onProcessingConflict?: () => void
+  signal?: AbortSignal
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+const TERMINAL = new Set<IngestionJobInfo['status']>(['succeeded', 'failed', 'cancelled'])
+
+/** Wait for the durable job accepted by POST /library/papers to settle. */
+export async function waitForIngestion(
+  api: Pick<TrailApi, 'getIngestionJob'>,
+  accepted: AddPaperResponse,
+  options: {
+    delayMs?: number
+    onUpdate?: (job: IngestionJobInfo) => void
+    signal?: AbortSignal
+  } = {},
+): Promise<AddPaperResponse> {
+  if (!accepted.job_id || accepted.status === 'ready' || accepted.status === 'failed') return accepted
+  const delayMs = options.delayMs ?? 1000
+  while (true) {
+    await sleep(delayMs, options.signal)
+    const job = await api.getIngestionJob(accepted.job_id, options.signal)
+    options.onUpdate?.(job)
+    if (!TERMINAL.has(job.status)) continue
+    if (job.status === 'succeeded') {
+      return { ...accepted, status: 'ready', processing_time_ms: job.processing_time_ms }
+    }
+    return { ...accepted, status: 'failed', error: job.last_error ?? 'Ingestion did not complete.' }
+  }
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', onAbort)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 /**
- * Add a paper with the retry the contract asks for: the backend returns a
- * quick 409 `paper_processing` when an ingest is already running (the
- * recommended behavior), and the client retries until it settles.
+ * Add a paper and wait for its asynchronously accepted job to settle.
  *
  * Other errors are thrown immediately — they need a human decision (retry
  * button), not a blind loop.
  */
 export async function addLibraryPaperWithRetry(
-  api: Pick<TrailApi, 'addLibraryPaper'>,
+  api: Pick<TrailApi, 'addLibraryPaper' | 'getIngestionJob'>,
   externalId: string,
   options: AddRetryOptions = {},
 ): Promise<AddPaperResponse> {
@@ -33,12 +70,13 @@ export async function addLibraryPaperWithRetry(
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await api.addLibraryPaper(externalId)
+      const accepted = await api.addLibraryPaper(externalId, options.signal)
+      return await waitForIngestion(api, accepted, { signal: options.signal })
     } catch (error) {
       const isLast = attempt === attempts - 1
       if (error instanceof ApiError && error.code === 'paper_processing' && !isLast) {
         options.onProcessingConflict?.()
-        await sleep(delayMs)
+        await sleep(delayMs, options.signal)
         continue
       }
       throw error

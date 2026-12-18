@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.errors import PaperProcessingError
 from app.models import Paper
 from app.services.library_service import LibraryService
 
@@ -76,8 +75,14 @@ def test_postgres_locked_refresh_sees_concurrent_completion(
     session_a.close()
 
 
-def test_postgres_locked_refresh_sees_concurrent_claim(pg_factory, bundle, settings):
-    """A paper claimed by another session while we waited is not ingested twice."""
+def test_postgres_locked_refresh_sees_concurrent_job(pg_factory, bundle, settings):
+    """A paper with an active job claimed concurrently is not ingested twice.
+
+    The submission is idempotent: session A gets session B's job back
+    instead of starting a second ingestion.
+    """
+
+    from app.models import IngestionJob
 
     session_a = pg_factory()
     paper = _failed_paper(session_a, settings)
@@ -88,12 +93,27 @@ def test_postgres_locked_refresh_sees_concurrent_claim(pg_factory, bundle, setti
     claimed = session_b.get(Paper, paper.id)
     claimed.status = "processing"
     claimed.processing_started_at = datetime.now(UTC)
+    job_b = IngestionJob(
+        paper_id=paper.id,
+        session_id=None,
+        kind="ingest",
+        status="running",
+        target_index_version=settings.index_version,
+        attempts=1,
+        max_attempts=3,
+        lease_token=1,
+        claimed_by="session-b",
+        lease_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    session_b.add(job_b)
     session_b.commit()
+    job_b_id = job_b.id
     session_b.close()
 
-    with pytest.raises(PaperProcessingError):
-        LibraryService(session_a, bundle.app_services(), settings).add_paper(
-            "2401.00001"
-        )
+    response = LibraryService(session_a, bundle.app_services(), settings).add_paper(
+        "2401.00001"
+    )
+    assert response.job_id == job_b_id
+    assert response.status == "processing"
     assert len(bundle.ingestion.calls) == 0
     session_a.close()

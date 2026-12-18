@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { addLibraryPaperWithRetry } from '../api/addPaper'
+import { addLibraryPaperWithRetry, waitForIngestion } from '../api/addPaper'
 import { useApi } from '../api/context'
 import type { AddPaperResponse, DiscoveryItem } from '../api/types'
 import { DiscoverSkeleton } from '../components/Skeleton'
@@ -30,10 +30,12 @@ function AddControl({
   item,
   state,
   onAdd,
+  onRetry,
 }: {
   item: DiscoveryItem
   state?: AddCardState
   onAdd: (item: DiscoveryItem) => void
+  onRetry: (item: DiscoveryItem, paperId: string) => void
 }) {
   if (!state) {
     return (
@@ -77,7 +79,7 @@ function AddControl({
         <button
           type="button"
           className="text-[13px] font-medium text-zinc-400 transition-colors hover:text-zinc-100"
-          onClick={() => onAdd(item)}
+          onClick={() => onRetry(item, result.paper_id)}
         >
           Retry processing
         </button>
@@ -102,43 +104,159 @@ function AddControl({
   )
 }
 
+/**
+ * Search box with its own draft state: typing re-renders only this form, not
+ * the result list or the per-card add states below it.
+ */
+function DiscoverySearchForm({
+  onSearch,
+  showSuggestions,
+}: {
+  onSearch: (query: string) => void
+  showSuggestions: boolean
+}) {
+  const [draft, setDraft] = useState('')
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const trimmed = draft.trim()
+    if (trimmed) onSearch(trimmed)
+  }
+
+  return (
+    <>
+      <form
+        onSubmit={submit}
+        className="flex max-w-2xl flex-col gap-2 sm:flex-row"
+        role="search"
+      >
+        <label htmlFor="discovery-query" className="sr-only">
+          Search arXiv
+        </label>
+        <input
+          id="discovery-query"
+          type="search"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Search arXiv — RAG, transformers, computer vision…"
+          className={input}
+        />
+        <button type="submit" className={btnPrimary} disabled={!draft.trim()}>
+          Search
+        </button>
+      </form>
+
+      {showSuggestions && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className={eyebrow}>Try</span>
+          {SUGGESTIONS.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              className="text-[13px] text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
+              onClick={() => {
+                setDraft(suggestion)
+                onSearch(suggestion)
+              }}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export function DiscoverPage() {
   const api = useApi()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState('')
   const [submitted, setSubmitted] = useState<string | null>(null)
   const [addStates, setAddStates] = useState<Record<string, AddCardState>>({})
+  const mounted = useRef(true)
+  const addControllers = useRef(new Map<string, AbortController>())
+
+  useEffect(() => {
+    const controllers = addControllers.current
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      for (const controller of controllers.values()) controller.abort()
+      controllers.clear()
+    }
+  }, [])
 
   const discovery = useInfiniteQuery({
     queryKey: ['discovery', submitted],
     enabled: submitted !== null,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api.discovery({ q: submitted as string, limit: PAGE_SIZE, offset: pageParam }),
+    queryFn: ({ pageParam, signal }) =>
+      api.discovery(
+        { q: submitted as string, limit: PAGE_SIZE, offset: pageParam },
+        signal,
+      ),
     getNextPageParam: (lastPage, allPages) => {
       const fetched = allPages.reduce((total, page) => total + page.items.length, 0)
       return lastPage.items.length === PAGE_SIZE ? fetched : undefined
     },
   })
 
+  const items = useMemo(
+    () => discovery.data?.pages.flatMap((page) => page.items) ?? [],
+    [discovery.data],
+  )
+
   function runSearch(query: string) {
     const trimmed = query.trim()
     if (!trimmed) return
-    setDraft(trimmed)
     setSubmitted(trimmed)
   }
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    runSearch(draft)
+  /**
+   * One add/retry per card at a time.  The controller map is the synchronous
+   * guard: a rapid double click cannot start two POSTs for the same paper.
+   */
+  async function runAdd(
+    externalId: string,
+    startedAt: number,
+    start: (signal: AbortSignal) => Promise<AddPaperResponse>,
+  ) {
+    if (addControllers.current.has(externalId)) return
+    const controller = new AbortController()
+    addControllers.current.set(externalId, controller)
+    setAddStates((prev) => ({
+      ...prev,
+      [externalId]: { phase: 'processing', startedAt },
+    }))
+    try {
+      const result = await start(controller.signal)
+      if (!mounted.current) return
+      setAddStates((prev) => ({
+        ...prev,
+        [externalId]: { phase: 'settled', result },
+      }))
+      // Ready or failed, the paper row changed: refresh the library list.
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+    } catch (error) {
+      if (!mounted.current || controller.signal.aborted) return
+      setAddStates((prev) => ({
+        ...prev,
+        [externalId]: { phase: 'error', error },
+      }))
+    } finally {
+      if (addControllers.current.get(externalId) === controller) {
+        addControllers.current.delete(externalId)
+      }
+    }
   }
 
-  async function handleAdd(item: DiscoveryItem) {
+  function handleAdd(item: DiscoveryItem) {
     const startedAt = Date.now()
-    setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'processing', startedAt } }))
-    try {
-      const result = await addLibraryPaperWithRetry(api, item.external_id, {
-        onProcessingConflict: () =>
+    return runAdd(item.external_id, startedAt, (signal) =>
+      addLibraryPaperWithRetry(api, item.external_id, {
+        signal,
+        onProcessingConflict: () => {
+          if (!mounted.current) return
           setAddStates((prev) => ({
             ...prev,
             [item.external_id]: {
@@ -146,21 +264,24 @@ export function DiscoverPage() {
               startedAt,
               note: 'already processing — waiting…',
             },
-          })),
-      })
-      setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'settled', result } }))
-      if (result.status === 'ready') {
-        void queryClient.invalidateQueries({ queryKey: ['library'] })
-      }
-    } catch (error) {
-      setAddStates((prev) => ({ ...prev, [item.external_id]: { phase: 'error', error } }))
-    }
+          }))
+        },
+      }),
+    )
   }
 
-  const items = discovery.data?.pages.flatMap((page) => page.items) ?? []
+  function handleRetry(item: DiscoveryItem, paperId: string) {
+    const startedAt = Date.now()
+    return runAdd(item.external_id, startedAt, async (signal) => {
+      const accepted = await api.retryLibraryPaper(paperId, signal)
+      return waitForIngestion(api, accepted, { signal })
+    })
+  }
+
   const isLoading = submitted !== null && discovery.isPending
   const showError = submitted !== null && discovery.isError
-  const showEmpty = submitted !== null && !discovery.isPending && !discovery.isError && items.length === 0
+  const showEmpty =
+    submitted !== null && !discovery.isPending && !discovery.isError && items.length === 0
 
   return (
     <div className="space-y-10">
@@ -175,38 +296,7 @@ export function DiscoverPage() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex max-w-2xl flex-col gap-2 sm:flex-row" role="search">
-          <label htmlFor="discovery-query" className="sr-only">
-            Search arXiv
-          </label>
-          <input
-            id="discovery-query"
-            type="search"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="Search arXiv — RAG, transformers, computer vision…"
-            className={input}
-          />
-          <button type="submit" className={btnPrimary} disabled={!draft.trim()}>
-            Search
-          </button>
-        </form>
-
-        {!submitted && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className={eyebrow}>Try</span>
-            {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className="text-[13px] text-zinc-500 underline-offset-4 transition-colors hover:text-zinc-300 hover:underline"
-                onClick={() => runSearch(suggestion)}
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        )}
+        <DiscoverySearchForm onSearch={runSearch} showSuggestions={!submitted} />
       </section>
 
       {isLoading && <DiscoverSkeleton />}
@@ -275,7 +365,8 @@ export function DiscoverPage() {
                     <AddControl
                       item={item}
                       state={addStates[item.external_id]}
-                      onAdd={(target) => void handleAdd(target)}
+                      onAdd={handleAdd}
+                      onRetry={handleRetry}
                     />
                   </div>
                 </article>

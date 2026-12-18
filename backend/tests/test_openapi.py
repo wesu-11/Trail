@@ -11,12 +11,21 @@ def test_openapi_lists_contract_endpoints(app):
         "/api/v1/discovery/papers",
         "/api/v1/library/papers",
         "/api/v1/library/papers/{paper_id}",
+        "/api/v1/library/papers/{paper_id}/job",
+        "/api/v1/library/papers/{paper_id}/retry",
+        "/api/v1/library/jobs/{job_id}",
         "/api/v1/search",
         "/api/v1/ask",
         "/api/v1/answers/{answer_id}",
     }
     assert set(paths["/api/v1/library/papers"]) == {"get", "post"}
+    assert {"200", "202"} <= set(paths["/api/v1/library/papers"]["post"]["responses"])
     assert set(paths["/api/v1/library/papers/{paper_id}"]) == {"get", "delete"}
+    assert set(paths["/api/v1/library/papers/{paper_id}/job"]) == {"get"}
+    assert set(paths["/api/v1/library/papers/{paper_id}/retry"]) == {"post"}
+    assert set(paths["/api/v1/library/jobs/{job_id}"]) == {"get"}
+    job_schema = schema["components"]["schemas"]["IngestionJobInfo"]
+    assert {"job_id", "paper_id", "status", "attempts"} <= set(job_schema["properties"])
     assert set(paths["/api/v1/search"]) == {"post"}
     assert set(paths["/api/v1/ask"]) == {"post"}
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 
 import pytest
@@ -329,3 +330,18 @@ def test_table_fragments_do_not_dominate_retrieval(db) -> None:
         if (c.metadata.get("quality_flags") or {}).get("table_fragment")
     ]
     assert len(flagged) <= 1
+
+
+def test_retrieval_timing_log_excludes_question(db, caplog):
+    session = db()
+    paper, _, _, _ = _seed(session)
+    session.close()
+    question = "SECRETQUESTIONXYZ dropout rate"
+    with caplog.at_level(logging.INFO, logger="trail.rag.retrieval"):
+        results = _retriever(db).retrieve(question, [paper.id], 5, INDEX_VERSION)
+    assert results
+    assert "retrieval_timing" in caplog.text
+    assert f"paper_id={paper.id}" in caplog.text
+    assert "ranked=" in caplog.text
+    assert "candidates=" in caplog.text
+    assert "SECRETQUESTIONXYZ" not in caplog.text

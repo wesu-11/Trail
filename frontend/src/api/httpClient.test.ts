@@ -125,6 +125,35 @@ describe('httpClient', () => {
     expect(init.credentials).toBe('include')
   })
 
+
+  it('forwards abort signals and preserves AbortError instead of masking it', async () => {
+    const controller = new AbortController()
+    const abortError = new DOMException('Aborted', 'AbortError')
+    const fetchImpl = vi.fn().mockRejectedValue(abortError)
+    const api = makeClient(fetchImpl)
+    controller.abort()
+
+    const error = await api.getPaper('p1', controller.signal).catch((e: unknown) => e)
+
+    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal)
+    expect(error).toBe(abortError)
+    expect(error).not.toBeInstanceOf(ApiError)
+  })
+
+  it('passes the signal through to library, search and ask requests', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ items: [] }))
+    const api = makeClient(fetchImpl)
+    const controller = new AbortController()
+
+    await api.listLibrary({ limit: 1 }, controller.signal)
+    await api.searchPaper({ paper_id: 'p1', query: 'q' }, controller.signal)
+    await api.ask({ paper_id: 'p1', question: 'q?' }, controller.signal)
+
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(init.signal).toBe(controller.signal)
+    }
+  })
+
   it('resolves relative URLs in production, whatever a stale build-time URL says', () => {
     expect(resolveApiBaseUrl(undefined, { PROD: true })).toBe('')
     expect(

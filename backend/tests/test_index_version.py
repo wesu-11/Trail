@@ -63,6 +63,49 @@ def test_settings_index_version_override():
     assert settings.index_version == "pinned-version"
 
 
+def test_index_version_override_wins_over_every_derived_input():
+    # Operational contract: while an override is pinned, changing any derived
+    # input (chunking version included) does NOT change index_version, so
+    # stored indexes are not invalidated by a chunking/embedding change
+    # alone. Operators must rotate the override (or unset it) themselves.
+    pinned_v2 = Settings(
+        index_version_override="pinned-version",
+        chunking_version="v2",
+        embedding_revision="rev-1",
+    )
+    pinned_v4_other = Settings(
+        index_version_override="pinned-version",
+        chunking_version="v4",
+        embedding_revision="rev-2",
+        embedding_input_policy="section-context",
+    )
+    assert pinned_v2.index_version == pinned_v4_other.index_version == "pinned-version"
+    # Without the pin the same chunking change does invalidate.
+    assert (
+        Settings(chunking_version="v2").index_version
+        != Settings(chunking_version="v4").index_version
+    )
+
+
+def test_changing_index_version_override_invalidates():
+    before = Settings(index_version_override="release-1")
+    after = Settings(index_version_override="release-2")
+    assert before.index_version != after.index_version
+
+
+def test_empty_index_version_override_falls_back_to_derived():
+    settings = Settings(index_version_override="")
+    assert settings.index_version == build_index_version(
+        embedding_model=settings.embedding_model,
+        embedding_revision=settings.embedding_revision,
+        embedding_dim=settings.embedding_dim,
+        embedding_normalized=settings.embedding_normalized,
+        chunking_version=settings.chunking_version,
+        text_normalization_version=settings.text_normalization_version,
+        embedding_input_policy=settings.embedding_input_policy,
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

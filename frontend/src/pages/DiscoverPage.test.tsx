@@ -155,6 +155,32 @@ describe('DiscoverPage', () => {
     expect(within(resnetCard).getByRole('button', { name: 'Add to library' })).toBeInTheDocument()
   })
 
+
+  it('retries a failed ingestion through the retry endpoint', async () => {
+    const base = fastMock()
+    const retried: string[] = []
+    const api = {
+      ...base,
+      retryLibraryPaper: async (paperId: string) => {
+        retried.push(paperId)
+        return base.retryLibraryPaper(paperId)
+      },
+    }
+    renderWithProviders(<AppRoutes />, { api })
+
+    await searchFor('Sequence to Sequence')
+    const user = userEvent.setup()
+    const card = (await screen.findByText(/Sequence to Sequence Learning/)).closest(
+      'article',
+    ) as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Add to library' }))
+    expect(await screen.findByText(/Processing failed/)).toBeInTheDocument()
+
+    await user.click(within(card).getByRole('button', { name: 'Retry processing' }))
+    expect(await screen.findByText(/In library/)).toBeInTheDocument()
+    expect(retried).toHaveLength(1)
+  })
+
   it('does not submit an empty query', async () => {
     renderWithProviders(<AppRoutes />, { api: fastMock() })
     expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled()

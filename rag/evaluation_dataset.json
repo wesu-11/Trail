@@ -1,0 +1,1121 @@
+{
+  "dataset_version": "task5-provisional-v2",
+  "cases": [
+    {
+      "case_id": "2401.00001-01",
+      "paper_identifier": "2401.00001",
+      "question": "How does the paper define the return difference between the top and bottom three sectors?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Return Difference =(∑ top 3 Sector Return\n- ∑ bottom 3 Sector Return )/3 Based on a monthly frequency, we calculate t",
+          "page": 1,
+          "section": "2 Sector Classification and Return Analysis",
+          "char_start": 2939,
+          "char_end": 3056,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 2939,
+          "source_char_end": 3056,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-02",
+      "paper_identifier": "2401.00001",
+      "question": "What quarterly mean, median, and standard deviation does the paper report for return difference?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "quarterly return difference has a mean of 0.1306, median of 0.1185, standard\ndeviation of 0.0523. We can reach to a result that half of th",
+          "page": 2,
+          "section": "2 Sector Classification and Return Analysis",
+          "char_start": 3133,
+          "char_end": 3271,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 3133,
+          "source_char_end": 3271,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-03",
+      "paper_identifier": "2401.00001",
+      "question": "What observation underlies the momentum premium?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "momentum premium is established on the observation that assets that have performed well in the\npast have the trend to persist good ",
+          "page": 2,
+          "section": "3 Factor Analysis > 3.1 Momentum Factor Exploration",
+          "char_start": 3607,
+          "char_end": 3738,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 3607,
+          "source_char_end": 3738,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-04",
+      "paper_identifier": "2401.00001",
+      "question": "How does the paper construct its momentum factors?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "excludes the most recent month’s return, considering that\nthere are also short-term reversion effects based on the mean-reversion ",
+          "page": 2,
+          "section": "3 Factor Analysis > 3.1 Momentum Factor Exploration > 3.1.1 Factor Construction",
+          "char_start": 4145,
+          "char_end": 4275,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 4145,
+          "source_char_end": 4275,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-05",
+      "paper_identifier": "2401.00001",
+      "question": "What maximum annual return and Sharpe ratio does the paper report for MOM 7M?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "maximum annual return rate\nof 21.19% and a maximum Sharpe ratio of 0.62. It is also interesting that we find the momentum fact",
+          "page": 3,
+          "section": "3 Factor Analysis > 3.1 Momentum Factor Exploration > 3.1.2 Calculate Factor Returns",
+          "char_start": 5961,
+          "char_end": 6087,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 5961,
+          "source_char_end": 6087,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-06",
+      "paper_identifier": "2401.00001",
+      "question": "What is the short-term reversion factor based on?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Short term reversion factor follows the simple principle that asset’s price will have the trend to stay on an\naverage level. Since we c",
+          "page": 3,
+          "section": "3 Factor Analysis > 3.2 Short Term Reversion Factor Exploration",
+          "char_start": 6349,
+          "char_end": 6484,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6349,
+          "source_char_end": 6484,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-07",
+      "paper_identifier": "2401.00001",
+      "question": "Why is P/E used in relative valuation?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "P/E is one of the most widely used tools to determine a stock’s relative valuation. The purpose of\nanalyzing the ratio is to show whether ce",
+          "page": 4,
+          "section": "4 Fundamental Analysis > 4.1 PE Ratio",
+          "char_start": 8318,
+          "char_end": 8458,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8318,
+          "source_char_end": 8458,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-08",
+      "paper_identifier": "2401.00001",
+      "question": "Which sectors have higher P/E ratios in the reported comparison?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "P/E of Real Estate Sector and Consumer Discretionary\nSector are higher than others. The reason is that earning growth in the ",
+          "page": 5,
+          "section": "4 Fundamental Analysis > 4.1 PE Ratio",
+          "char_start": 8687,
+          "char_end": 8812,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8687,
+          "source_char_end": 8812,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-09",
+      "paper_identifier": "2401.00001",
+      "question": "How does the paper describe EV/Sales?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "EV/Sales can help investors better understand cost relative to unit sales and whether the company is\novervalued or undervalued.",
+          "page": 5,
+          "section": "4 Fundamental Analysis > 4.3 EV/Sales",
+          "char_start": 10097,
+          "char_end": 10224,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10097,
+          "source_char_end": 10224,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-10",
+      "paper_identifier": "2401.00001",
+      "question": "What does dividend yield measure?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Dividend Yield is used to measure the amount of cash flow investors are getting back for each dollar. It is\nessentially the return on",
+          "page": 7,
+          "section": "4 Fundamental Analysis > 4.5 Dividend Yield",
+          "char_start": 11417,
+          "char_end": 11550,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 11417,
+          "source_char_end": 11550,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-11",
+      "paper_identifier": "2401.00001",
+      "question": "Which sectors are reported among the top three in gross margin?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Communication Services and Information Technology(IT) have been among the top spears for last 10 years,\noccupying the first, second and third positio",
+          "page": 8,
+          "section": "4 Fundamental Analysis > 4.6 Gross Margin",
+          "char_start": 12950,
+          "char_end": 13099,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 12950,
+          "source_char_end": 13099,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2401.00001-12",
+      "paper_identifier": "2401.00001",
+      "question": "How are ROE and ROA defined in the paper?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "net income divided by equity, while Return on Assets (ROA) is net income divided by\naverage assets. So the primary differentiato",
+          "page": 10,
+          "section": "4 Fundamental Analysis > 4.8 Return on Asset & Return on Equity",
+          "char_start": 15990,
+          "char_end": 16118,
+          "source_pdf_sha256": "3b8271a5103c0ae1a279301c49d0a588a3a732a3de35347240e16dfcf06d5acd",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15990,
+          "source_char_end": 16118,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-01",
+      "paper_identifier": "2504.01346",
+      "question": "What three components make up a table in the paper’s table corpus?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Table Schema (A, H), which\nincludes both the table caption A and column headers H; (ii) Table Entries E, referri",
+          "page": 2,
+          "section": "2 PRELIMINARY",
+          "char_start": 6906,
+          "char_end": 7018,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6906,
+          "source_char_end": 7018,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-02",
+      "paper_identifier": "2504.01346",
+      "question": "What is the purpose of table linearization?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Table Linearization. The first step is to linearize a table to capture both text structure and semantic\nproperties. Spe",
+          "page": 3,
+          "section": "3 T-RAG: HIERARCHICAL MEMORY INDEX AND MULTI-STAGE RETRIEVAL > 3.1 TABLE-TO-GRAPH CONSTRUCTION",
+          "char_start": 10074,
+          "char_end": 10193,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10074,
+          "source_char_end": 10193,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-03",
+      "paper_identifier": "2504.01346",
+      "question": "How are table captions and column headers represented during linearization?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "we extract its table schema components (A, H) and\nconcatenate them into a sequence as:\ns =\n[\n[Table],\n⨁\n([Caption], A),\nM⨁\nk=1\n([Header], ",
+          "page": 3,
+          "section": "3 T-RAG: HIERARCHICAL MEMORY INDEX AND MULTI-STAGE RETRIEVAL > 3.1 TABLE-TO-GRAPH CONSTRUCTION",
+          "char_start": 10222,
+          "char_end": 10360,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 10222,
+          "source_char_end": 10360,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-04",
+      "paper_identifier": "2504.01346",
+      "question": "What does the hierarchical memory index organize?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "HIERARCHICAL MEMORY INDEX,\nMULTI-STAGE RETRIEVAL, AND BENCHMARKING\nJiaru Zou1∗, Dongqi Fu2∗, Sirui Chen1, Xinrui He1, Zihao L",
+          "page": 1,
+          "section": null,
+          "char_start": 17,
+          "char_end": 142,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 17,
+          "source_char_end": 142,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-05",
+      "paper_identifier": "2504.01346",
+      "question": "What is the representative score used to compare?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "representative score Srep between nodes a and b (e.g., node si and query1 q) with corresponding\nfeature representations x(ϕ) ",
+          "page": 4,
+          "section": "3 T-RAG: HIERARCHICAL MEMORY INDEX AND MULTI-STAGE RETRIEVAL > 3.2 COARSE-GRAINED MULTI-WAY RETRIEVAL",
+          "char_start": 13285,
+          "char_end": 13410,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 13285,
+          "source_char_end": 13410,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-06",
+      "paper_identifier": "2504.01346",
+      "question": "What retrieval stages does T-RAG use?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "coarse-grained retrieval to hierarchically filter out irrelevant\ntable data step-by-step with high efficiency.\nRepresentativ",
+          "page": 4,
+          "section": "3 T-RAG: HIERARCHICAL MEMORY INDEX AND MULTI-STAGE RETRIEVAL > 3.2 COARSE-GRAINED MULTI-WAY RETRIEVAL",
+          "char_start": 12972,
+          "char_end": 13096,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 12972,
+          "source_char_end": 13096,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-07",
+      "paper_identifier": "2504.01346",
+      "question": "What is used for fine-grained retrieval after coarse filtering?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Iterative Personalized PageRank for Retrieval. Given the local subgraph Glocal = (Vlocal,Elocal),\nfor fine-grained retrieval, we can first comput",
+          "page": 5,
+          "section": "3 T-RAG: HIERARCHICAL MEMORY INDEX AND MULTI-STAGE RETRIEVAL > 3.3 FINE-GRAINED SUBGRAPH RETRIEVAL",
+          "char_start": 15641,
+          "char_end": 15786,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15641,
+          "source_char_end": 15786,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-08",
+      "paper_identifier": "2504.01346",
+      "question": "How does row-wise splitting preserve table information?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Row-wise Splitting: Formally, we divide the table entries E into n disjoint sets, i.e., E = ⋃n i=1 Ei\nwith Ei ∈ RNi×M ",
+          "page": 7,
+          "section": "4 MULTITABLEQA: ONE QUESTION QUERYING MULTIPLE TABLES",
+          "char_start": 21165,
+          "char_end": 21283,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 21165,
+          "source_char_end": 21283,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-09",
+      "paper_identifier": "2504.01346",
+      "question": "How does column-wise splitting preserve relational table structure?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "column-wise splitting on these collected\ntable sources and decompose them into 60k tables as our multi-table data.\nRow-/C",
+          "page": 7,
+          "section": "4 MULTITABLEQA: ONE QUESTION QUERYING MULTIPLE TABLES",
+          "char_start": 20739,
+          "char_end": 20860,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 20739,
+          "source_char_end": 20860,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-10",
+      "paper_identifier": "2504.01346",
+      "question": "What does MultiTableQA benchmark?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "MultiTableQA Benchmark\nABSTRACT\nRetrieval-Augmented Generation (RAG) enhances Large Language Models (LLMs)\nby in",
+          "page": 1,
+          "section": "MULTI-STAGE RETRIEVAL, AND BENCHMARKING",
+          "char_start": 376,
+          "char_end": 488,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 376,
+          "source_char_end": 488,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-11",
+      "paper_identifier": "2504.01346",
+      "question": "How many tables and questions does the abstract say MultiTableQA contains?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "57,193 tables, and 23,758 questions in total, and\nthe sources are all from real-world scenarios. Based on MultiTa",
+          "page": 1,
+          "section": "ABSTRACT",
+          "char_start": 1594,
+          "char_end": 1707,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1594,
+          "source_char_end": 1707,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2504.01346-12",
+      "paper_identifier": "2504.01346",
+      "question": "What does the paper say its representative score corresponds to mathematically?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "corresponds mathematically to cosine similarity; however, we refer to it as a representative score to highlight the specific role in our setting: q",
+          "page": 17,
+          "section": "A.1 REPRESENTATIVE SCORE INTERPRETATION",
+          "char_start": 54181,
+          "char_end": 54328,
+          "source_pdf_sha256": "bdb5b912b1c2f9c6bd1517796a6ffa79ba77432cc7bcae3c4db473ab1436dfcb",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 54181,
+          "source_char_end": 54328,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-01",
+      "paper_identifier": "2511.22858",
+      "question": "What is the paper’s stated goal for a RAG system supporting Japanese medical litigation?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "support Japanese medical litigation procedures complying with legal norms. In\nlitigation, expert commissioners, such as physicians, architects, ac",
+          "page": 1,
+          "section": "Abstract",
+          "char_start": 452,
+          "char_end": 598,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 452,
+          "source_char_end": 598,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-02",
+      "paper_identifier": "2511.22858",
+      "question": "What roles do expert commissioners provide in litigation?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "expert commissioners, such as physicians, architects, accountants, and engineers, provide specialized\nknowledge to help judges clarify point",
+          "page": 1,
+          "section": "Abstract",
+          "char_start": 542,
+          "char_end": 682,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 542,
+          "source_char_end": 682,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-03",
+      "paper_identifier": "2511.22858",
+      "question": "What is the first retrieval requirement described in the abstract?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "retrieval module must retrieve appropriate external knowledge relevant to the disputed\nissues in accordance with the principle prohibiting the use of private kno",
+          "page": 1,
+          "section": "Abstract",
+          "char_start": 891,
+          "char_end": 1052,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 891,
+          "source_char_end": 1052,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-04",
+      "paper_identifier": "2511.22858",
+      "question": "What must generated responses remain faithful to?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "originate from the context provided by the RAG and remain faithful to that context, and (3) the retrieval\nmodule must referenc",
+          "page": 1,
+          "section": "Abstract",
+          "char_start": 1093,
+          "char_end": 1219,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1093,
+          "source_char_end": 1219,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-05",
+      "paper_identifier": "2511.22858",
+      "question": "What timestamp requirement does the abstract identify?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "appropriate timestamps corresponding to the issues at hand.\nThis paper discusses the design of a RAG-based LLM system that satisfies these requirement",
+          "page": 1,
+          "section": "Abstract",
+          "char_start": 1245,
+          "char_end": 1395,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 1245,
+          "source_char_end": 1395,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-06",
+      "paper_identifier": "2511.22858",
+      "question": "What principle limits judges to submitted claims and evidence?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "adversarial principle is adopted. Judges make decisions from a neutral point based solely on the claims\nand evidence submitted by bo",
+          "page": 2,
+          "section": "2. Requirements in medical litigations > 2.1. Procedural Requirements for Use of Expert Knowledge",
+          "char_start": 6053,
+          "char_end": 6185,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6053,
+          "source_char_end": 6185,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-07",
+      "paper_identifier": "2511.22858",
+      "question": "Why can judges not rely on knowledge outside submitted evidence?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "procedural rights of the parties. This adversarial principle, has a\ntension with the expectation of the litigation system that judge",
+          "page": 3,
+          "section": "2. Requirements in medical litigations > 2.1. Procedural Requirements for Use of Expert Knowledge",
+          "char_start": 6399,
+          "char_end": 6531,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 6399,
+          "source_char_end": 6531,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-08",
+      "paper_identifier": "2511.22858",
+      "question": "What kinds of external sources are named for medical expertise?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "peer-reviewed papers, and clinical guidelines issued\nby professional communities gradually lose their validity over time. According to Professor ",
+          "page": 3,
+          "section": "2. Requirements in medical litigations > 2.2. Reliance of Expert Knowledge and Frequent Updates",
+          "char_start": 8873,
+          "char_end": 9018,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 8873,
+          "source_char_end": 9018,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-09",
+      "paper_identifier": "2511.22858",
+      "question": "How does the paper distinguish time validity for negligence and causation issues?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "time of the physician’s act can differ from that which is valid at the time of the trial, which is based\non newer sources. If a",
+          "page": 6,
+          "section": "4. Norm-compliant RAG > 4.3. Valid Time Period of Referenced Sources",
+          "char_start": 17978,
+          "char_end": 18105,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 17978,
+          "source_char_end": 18105,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-10",
+      "paper_identifier": "2511.22858",
+      "question": "What does the paper say a legally compliant RAG system must provide?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "legally compliant responses to\nsupport expert testimony. To accommodate the requirements, we propose aspects of “conformance\nto",
+          "page": 6,
+          "section": "5. Conclusion",
+          "char_start": 19128,
+          "char_end": 19255,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 19128,
+          "source_char_end": 19255,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-11",
+      "paper_identifier": "2511.22858",
+      "question": "How is the Faithfulness Score described?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "Number of claims in the response supported by the retrieved context Total number of claims in the response\n(1)\n4. Norm-compliant RAG\nIn this s",
+          "page": 5,
+          "section": "3. Compute the faithfulness score using the formula:",
+          "char_start": 15308,
+          "char_end": 15450,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15308,
+          "source_char_end": 15450,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    },
+    {
+      "case_id": "2511.22858-12",
+      "paper_identifier": "2511.22858",
+      "question": "What source restrictions does the paper propose for external knowledge?",
+      "expected_answerability": "answerable",
+      "expected_abstention": false,
+      "answerability_status": "needs_review",
+      "annotation_status": "needs_review",
+      "source_evidence": [
+        {
+          "quote": "acceptable according to civil litigation\nnorms. We can achieve this control by controlling the scope of documents targeted by RAG retrieval\n",
+          "page": 5,
+          "section": "4. Norm-compliant RAG > 4.1. Controlling Knowledge Sources in Compliance with Procedural Requirements",
+          "char_start": 15915,
+          "char_end": 16055,
+          "source_pdf_sha256": "076cabef7e73a7608d32154141d3a9649c9d07d8d35aeaed4b68d4078c43b675",
+          "offset_space": "trail-structured-v4 normalized document text",
+          "quote_verification": "exact_substring",
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ],
+      "candidate_relevance_judgments": [
+        {
+          "source_char_start": 15915,
+          "source_char_end": 16055,
+          "relevance": 1,
+          "status": "needs_review"
+        }
+      ]
+    }
+  ]
+}

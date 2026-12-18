@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+import pickle
+import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +15,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.config import (
     MINILM_EMBEDDING_DIM,
@@ -23,10 +26,11 @@ from app.discovery import normalize_external_id
 from app.errors import (
     AppError,
     BadRequestError,
+    ConflictError,
     IndexVersionMismatchError,
+    NotFoundError,
     PaperNotFoundError,
     PaperProcessingError,
-    UpstreamTimeoutError,
 )
 from app.interfaces import (
     AppServices,
@@ -35,13 +39,21 @@ from app.interfaces import (
     IngestionResult,
     PipelineError,
 )
-from app.models import Answer, Chunk, Document, Paper, Query
+from app.models import Answer, Chunk, Document, IngestionJob, Paper, Query
 from app.schemas.library import (
     AddPaperResponse,
     DocumentInfo,
+    IngestionJobInfo,
     PaperDetail,
     PaperListResponse,
     PaperSummary,
+)
+from app.services.ingestion_worker import (
+    active_job_for_paper,
+    bind_now,
+    get_or_create_worker,
+    job_info,
+    latest_job_for_paper,
 )
 
 CHUNK_NAMESPACE = uuid.UUID("6f0f3e5c-2d4a-5b6e-8c9d-0a1b2c3d4e5f")
@@ -49,21 +61,47 @@ logger = logging.getLogger("trail.ingestion")
 
 
 class IngestionDeadlineExceeded(Exception):
-    pass
+    def __init__(
+        self,
+        *,
+        deadline_seconds: float | None = None,
+        elapsed_seconds: float | None = None,
+    ) -> None:
+        self.deadline_seconds = deadline_seconds
+        self.elapsed_seconds = elapsed_seconds
+        super().__init__("Ingestion deadline exceeded.")
 
 
 class IngestionWorkerCrashed(Exception):
-    pass
+    """The worker failed outside the ingestion error contract.
+
+    ``details`` always carries whatever the parent could observe about the
+    worker (exit code, terminating signal, serialization cause), so a crash is
+    never reported as a bare ``EOFError``.
+    """
+
+    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+        self.message = message
+        self.details = details or {}
+        super().__init__(message)
 
 
 class IngestionRegistry:
+    """Tracks the (at most one) in-flight ingestion.
+
+    Ingestion is globally exclusive, not just per paper: each worker child
+    loads its own copy of the embedding model, so two concurrent ingestions
+    (plus a possibly loaded parent model) do not fit a 1 GB host.  A second
+    begin attempt for any paper is rejected until the worker finishes.
+    """
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._active: set[uuid.UUID] = set()
 
     def try_begin(self, paper_id: uuid.UUID) -> bool:
         with self._lock:
-            if paper_id in self._active:
+            if self._active:
                 return False
             self._active.add(paper_id)
             return True
@@ -115,6 +153,56 @@ def _worker_context():
     return multiprocessing.get_context("spawn")
 
 
+def _portable_details(details: Any) -> dict[str, Any]:
+    """Details that always survive pickling to the parent.
+
+    Exception details are normally plain JSON-ish values, but an arbitrary
+    exception may carry a lock, socket or tensor.  Sending the raw object would
+    make the whole error message unpicklable and turn it into an EOFError.
+    """
+
+    if details is None:
+        return {}
+    if not isinstance(details, dict):
+        return {"value": repr(details)}
+    try:
+        pickle.dumps(details)
+    except Exception:  # noqa: BLE001 - any pickling failure degrades to reprs
+        return {str(key): repr(value) for key, value in details.items()}
+    return dict(details)
+
+
+def _error_category(exc: BaseException) -> str:
+    """Which error contract (if any) the child exception belongs to."""
+
+    if isinstance(exc, AppError):
+        return "app"
+    if isinstance(exc, PipelineError):
+        return "pipeline"
+    return "other"
+
+
+def _worker_error_payload(exc: BaseException) -> dict[str, Any]:
+    """A picklable description of a child exception, traceback included."""
+
+    return {
+        "kind": "ingestion_worker_error",
+        "version": 1,
+        "category": _error_category(exc),
+        "exception_type": type(exc).__name__,
+        "exception_module": type(exc).__module__,
+        "message": str(exc) or type(exc).__name__,
+        "code": str(getattr(exc, "code", "") or ""),
+        "retryable": bool(getattr(exc, "retryable", False)),
+        "status_code": getattr(exc, "status_code", None),
+        "details": _portable_details(getattr(exc, "details", None)),
+        # Bounded: a runaway traceback must not fill the pipe.
+        "traceback": "".join(
+            traceback.format_exception(type(exc), exc, exc.__traceback__)
+        )[-8000:],
+    }
+
+
 def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
     cancel_event = threading.Event()
     request.cancel_event = cancel_event
@@ -135,21 +223,49 @@ def _ingestion_child(conn, control, fn, request: IngestionRequest) -> None:
         daemon=True,
     ).start()
     try:
-        conn.send(("ok", fn(request)))
-    except BaseException as exc:  # noqa: BLE001
         try:
-            conn.send(("error", exc))
-        except BaseException:  # noqa: BLE001
-            pass
+            payload = ("ok", fn(request))
+        except BaseException as exc:  # noqa: BLE001
+            # Always leave the traceback in the parent's stderr (the parent
+            # inherits it), even if the pipe is gone.
+            traceback.print_exception(
+                type(exc), exc, exc.__traceback__, file=sys.stderr
+            )
+            payload = ("error", _worker_error_payload(exc))
+        try:
+            conn.send(payload)
+        except BaseException as exc:  # noqa: BLE001
+            # The result or the exception could not be serialized/sent.  Try a
+            # minimal textual error before closing, so the parent does not
+            # only see EOF.
+            traceback.print_exception(
+                type(exc), exc, exc.__traceback__, file=sys.stderr
+            )
+            fallback = IngestionWorkerCrashed(
+                "The ingestion worker could not send its result.",
+                details={
+                    "stage": "send",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            )
+            try:
+                conn.send(("error", _worker_error_payload(fallback)))
+            except BaseException:  # noqa: BLE001 - the pipe is unusable
+                pass
     finally:
         control.close()
         conn.close()
 
 
 def _finish_worker(process, on_finished) -> None:
-    process.join()
-    process.close()
-    on_finished()
+    try:
+        process.join()
+        process.close()
+    finally:
+        # The registry entry must be released even if the process object is
+        # already gone; otherwise the paper is stuck in "processing" forever.
+        on_finished()
 
 
 def _release_when_stopped(process, on_finished) -> None:
@@ -173,7 +289,7 @@ def _stop_worker(
 ) -> None:
     try:
         cancel_sender.send("cancel")
-    except (BrokenPipeError, EOFError, OSError):
+    except (BrokenPipeError, EOFError, OSError, ValueError):
         pass
     process.join(cancel_grace)
     if process.is_alive():
@@ -182,6 +298,70 @@ def _stop_worker(
     if process.is_alive():
         process.kill()
         process.join(kill_grace)
+
+
+def _signal_name(number: int) -> str | None:
+    try:
+        return signal.Signals(number).name
+    except ValueError:
+        return None
+
+
+def _exit_details(exitcode: int | None) -> dict[str, Any]:
+    details: dict[str, Any] = {"worker_exit_code": exitcode}
+    if exitcode is not None and exitcode < 0:
+        details["worker_terminated_by_signal"] = True
+        details["worker_signal"] = _signal_name(-exitcode)
+    return details
+
+
+def _exit_summary(exitcode: int | None) -> str:
+    if exitcode is None:
+        return "worker still running"
+    if exitcode < 0:
+        name = _signal_name(-exitcode)
+        return f"exit code {exitcode}" + (f", signal {name}" if name else "")
+    return f"exit code {exitcode}"
+
+
+def _raise_worker_error(payload: Any, *, exitcode: int | None) -> None:
+    """Re-raise a child failure in the parent with its original semantics."""
+
+    # Older workers sent the exception object itself.
+    if isinstance(payload, BaseException):
+        raise payload
+    if not isinstance(payload, dict):
+        raise IngestionWorkerCrashed(
+            "The ingestion worker returned an unreadable error.",
+            details={"payload": repr(payload)[:500], **_exit_details(exitcode)},
+        )
+    message = str(payload.get("message") or "Ingestion worker failed.")
+    code = str(payload.get("code") or "")
+    details = dict(payload.get("details") or {})
+    details["worker_exception_type"] = payload.get("exception_type")
+    details["worker_exception_module"] = payload.get("exception_module")
+    details.update(_exit_details(exitcode))
+    if payload.get("traceback"):
+        details["worker_traceback"] = payload["traceback"]
+    category = payload.get("category")
+    if category == "app":
+        # Preserve AppError status semantics (e.g. 503 unavailable, 422).
+        raise AppError(
+            message,
+            code=code or None,
+            status_code=payload.get("status_code") or None,
+            details=details,
+        )
+    if code or category == "pipeline":
+        # The child raised an ingestion-contract error: keep its code and
+        # retryability so the API maps it exactly as before.
+        raise IngestionError(
+            message,
+            code=code or "pipeline_failed",
+            retryable=bool(payload.get("retryable")),
+            details=details,
+        )
+    raise IngestionWorkerCrashed(message, details=details)
 
 
 def _run_with_deadline(
@@ -202,21 +382,34 @@ def _run_with_deadline(
         name="ingestion-worker",
         daemon=True,
     )
+    started = time.monotonic()
     try:
         process.start()
-    except BaseException:
+    except BaseException as exc:
         receiver.close()
         sender.close()
         cancel_receiver.close()
         cancel_sender.close()
         on_finished()
+        if isinstance(exc, Exception):
+            # e.g. the request or the pipeline is not picklable for the
+            # worker: report that, instead of a generic 500 later.
+            raise IngestionWorkerCrashed(
+                "The ingestion worker could not be started.",
+                details={
+                    "stage": "start",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            ) from exc
         raise
     sender.close()
     cancel_receiver.close()
 
+    released = False
     try:
-        completed = receiver.poll(deadline_seconds)
-        if not completed:
+        if not receiver.poll(deadline_seconds):
+            elapsed = time.monotonic() - started
             _stop_worker(
                 process,
                 cancel_sender,
@@ -224,13 +417,34 @@ def _run_with_deadline(
                 kill_grace_seconds,
             )
             _release_when_stopped(process, on_finished)
-            raise IngestionDeadlineExceeded()
+            released = True
+            raise IngestionDeadlineExceeded(
+                deadline_seconds=deadline_seconds,
+                elapsed_seconds=elapsed,
+            )
         try:
-            status, payload = receiver.recv()
+            message = receiver.recv()
         except EOFError as exc:
+            # Every write end closed without a complete message.  Stop any
+            # lingering worker, then report *why* it died (exit code/signal)
+            # instead of surfacing a bare EOFError.
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            exitcode = process.exitcode
             _release_when_stopped(process, on_finished)
+            released = True
             raise IngestionWorkerCrashed(
-                "Ingestion worker exited without returning a result."
+                "The ingestion worker exited without returning a result "
+                f"({_exit_summary(exitcode)}).",
+                details={
+                    "stage": "receive",
+                    "cause": "EOFError",
+                    **_exit_details(exitcode),
+                },
             ) from exc
         except Exception as exc:
             _stop_worker(
@@ -239,16 +453,54 @@ def _run_with_deadline(
                 cancel_grace_seconds,
                 kill_grace_seconds,
             )
+            exitcode = process.exitcode
             _release_when_stopped(process, on_finished)
+            released = True
             raise IngestionWorkerCrashed(
-                "Ingestion worker returned an unreadable result."
+                "The ingestion worker returned an unreadable result.",
+                details={
+                    "stage": "receive",
+                    "cause": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                    **_exit_details(exitcode),
+                },
             ) from exc
 
         process.join(kill_grace_seconds)
+        exitcode = process.exitcode
         _release_when_stopped(process, on_finished)
+        released = True
+
+        if not (
+            isinstance(message, tuple)
+            and len(message) == 2
+            and message[0] in {"ok", "error"}
+        ):
+            raise IngestionWorkerCrashed(
+                "The ingestion worker returned a malformed message.",
+                details={
+                    "payload_type": type(message).__name__,
+                    **_exit_details(exitcode),
+                },
+            )
+        status, payload = message
         if status == "error":
-            raise payload
+            _raise_worker_error(payload, exitcode=exitcode)
         return payload
+    except (IngestionWorkerCrashed, IngestionDeadlineExceeded):
+        raise
+    except BaseException:
+        # Unexpected interruption (e.g. KeyboardInterrupt): never leave an
+        # orphaned worker or a held registry entry behind.
+        if not released:
+            _stop_worker(
+                process,
+                cancel_sender,
+                cancel_grace_seconds,
+                kill_grace_seconds,
+            )
+            _release_when_stopped(process, on_finished)
+        raise
     finally:
         receiver.close()
         cancel_sender.close()
@@ -261,6 +513,7 @@ class LibraryService:
         services: AppServices,
         settings: Settings,
         research_session_id: uuid.UUID | None = None,
+        worker=None,
     ):
         self.session = session
         self.services = services
@@ -270,6 +523,32 @@ class LibraryService:
         # service calls (tests/legacy tooling) omit it and scope to
         # NULL-session legacy rows instead of seeing every session's papers.
         self.research_session_id = research_session_id
+        # Ingestion worker used to dispatch newly queued jobs.  HTTP routes
+        # pass the app-owned worker; direct calls resolve the process-wide
+        # worker for this session's engine lazily (see _dispatch_worker).
+        self.worker = worker
+
+    def _resolve_worker(self):
+        if self.worker is not None:
+            return self.worker
+        if not getattr(self.settings, "ingestion_worker_enabled", True):
+            return None
+        bind = self.session.get_bind()
+        if bind is None:
+            return None
+        factory = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
+        return get_or_create_worker(factory, self.services, self.settings)
+
+    def _dispatch_worker(self) -> None:
+        try:
+            worker = self._resolve_worker()
+            if worker is not None:
+                worker.wake()
+        except Exception:  # noqa: BLE001 - the job is durable; the poll loop picks it up
+            logger.exception(
+                "Failed to wake ingestion worker; queued job will be "
+                "picked up on the next poll"
+            )
 
     def _session_condition(self):
         if self.research_session_id is None:
@@ -280,14 +559,16 @@ class LibraryService:
         return paper.session_id == self.research_session_id
 
     def add_paper(self, external_id: str, *, force: bool = False) -> AddPaperResponse:
-        """Add and ingest a paper, or reuse an already indexed one.
+        """Enqueue ingestion for a paper, or reuse an already indexed one.
 
-        ``force`` re-ingests a ready paper in place (same paper row, same
-        identity): the PDF is re-downloaded and re-extracted, chunks and
-        embeddings are regenerated, and the old document is replaced
-        transactionally.  Answers tied to the old index are invalidated only
-        when the replacement succeeds; a failed forced run leaves the previous
-        document and chunks untouched.
+        The paper row and its durable ``ingestion_jobs`` row commit together
+        before this returns (status ``queued``); the in-process worker does
+        the download/extract/embed work afterwards.  ``force`` re-ingests a
+        ready paper in place (same paper row, same identity): the old
+        document is replaced transactionally only when the new ingestion
+        succeeds, and answers tied to the old index are invalidated only
+        then.  Re-adding a paper whose job is already active is idempotent:
+        the existing job is returned instead of a duplicate.
         """
 
         cleaned = external_id.strip()
@@ -312,8 +593,9 @@ class LibraryService:
                 self._session_condition(),
             )
         )
-        reused = self._reuse_or_reject(paper, force=force)
+        reused = self._existing_paper_response(paper, force=force)
         if reused is not None:
+            self.session.rollback()
             return reused
 
         discovered = None
@@ -345,9 +627,12 @@ class LibraryService:
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
+            if paper is None:
+                raise PaperNotFoundError(details={"external_id": normalized_id})
             # The row may have changed while discovery was running.
-            reused = self._reuse_or_reject(paper, force=force)
+            reused = self._existing_paper_response(paper, force=force)
             if reused is not None:
+                self.session.rollback()
                 return reused
             if discovered is not None:
                 self._update_from_discovery(paper, discovered)
@@ -367,15 +652,49 @@ class LibraryService:
                         self._session_condition(),
                     )
                 )
-                reused = self._reuse_or_reject(existing, force=force)
+                reused = self._existing_paper_response(existing, force=force)
                 if reused is not None:
                     return reused
                 raise PaperProcessingError(
                     details={"external_id": normalized_id, "status": "processing"}
                 ) from exc
 
-        if not INGESTION_REGISTRY.try_begin(paper.id):
-            self.session.rollback()
+        return self._enqueue_job(paper, force=force)
+
+    def _existing_paper_response(
+        self, paper: Paper | None, *, force: bool = False
+    ) -> AddPaperResponse | None:
+        """Return the response for a paper that needs no new job, if any.
+
+        Shared by the pre-lock snapshot and the post-lock re-check so both
+        enforce the same rules.  An active job makes the submission
+        idempotent: the existing job is returned (a forced re-ingest while
+        one is active is still a 409).  A ready paper is reused unless its
+        index version is stale (422) or ``force`` asks for a rebuild.  A
+        ``queued``/``processing``/``failed`` paper with no active job falls
+        through so the caller enqueues a fresh job — that is the recovery
+        path for interrupted work.
+        """
+
+        if paper is None:
+            return None
+        active = active_job_for_paper(self.session, paper.id)
+        if active is not None:
+            if force:
+                raise PaperProcessingError(
+                    details={
+                        "paper_id": str(paper.id),
+                        "job_id": str(active.id),
+                        "status": paper.status,
+                        "reason": "ingestion_worker_still_running",
+                    }
+                )
+            return self._build_add_response(
+                paper,
+                job_id=active.id,
+                status="processing" if active.status == "running" else "queued",
+            )
+        if INGESTION_REGISTRY.is_active(paper.id):
             raise PaperProcessingError(
                 details={
                     "paper_id": str(paper.id),
@@ -383,31 +702,6 @@ class LibraryService:
                     "reason": "ingestion_worker_still_running",
                 }
             )
-
-        try:
-            paper.status = "processing"
-            paper.error = None
-            paper.processing_started_at = _now()
-            self.session.commit()
-        except Exception:
-            INGESTION_REGISTRY.end(paper.id)
-            raise
-
-        return self._process_paper(paper)
-
-    def _reuse_or_reject(
-        self, paper: Paper | None, *, force: bool = False
-    ) -> AddPaperResponse | None:
-        """Return a ready-paper response or raise for an in-flight paper.
-
-        Shared by the pre-lock snapshot and the post-lock re-check so both
-        enforce the same rules.  With ``force`` a ready paper is not reused
-        (and its index version mismatch is not an error: it is about to be
-        rebuilt), but an in-flight ingestion is still rejected.
-        """
-
-        if paper is None:
-            return None
         if paper.status == "ready" and not force:
             if paper.index_version != self.settings.index_version:
                 raise IndexVersionMismatchError(
@@ -417,32 +711,159 @@ class LibraryService:
                         "current_index_version": self.settings.index_version,
                     }
                 )
-            return self._build_add_response(paper, reused=True)
-
-        if paper.status == "processing":
-            started = _as_aware(paper.processing_started_at)
-            stale = (
-                started is None
-                or (_now() - started).total_seconds()
-                > self.settings.processing_stale_seconds
+            latest = latest_job_for_paper(self.session, paper.id)
+            return self._build_add_response(
+                paper, reused=True, job_id=latest.id if latest else None
             )
-            if not stale:
-                raise PaperProcessingError(
-                    details={
-                        "paper_id": str(paper.id),
-                        "status": paper.status,
-                    }
-                )
+        return None
 
-        if INGESTION_REGISTRY.is_active(paper.id):
+    # Backwards-compatible alias for the pre-queue name.
+    _reuse_or_reject = _existing_paper_response
+
+    def _enqueue_job(self, paper: Paper, *, force: bool = False) -> AddPaperResponse:
+        """Persist a queued job for ``paper`` and wake the worker.
+
+        The paper status flip and the job insert commit together; the
+        partial unique index on active jobs is the final duplicate guard
+        if two submissions race past the checks above.
+        """
+
+        job = IngestionJob(
+            paper_id=paper.id,
+            session_id=paper.session_id,
+            kind="ingest",
+            status="queued",
+            force=force,
+            target_index_version=self.settings.index_version,
+            attempts=0,
+            max_attempts=self.settings.ingestion_max_attempts,
+            run_after=bind_now(self.session),
+            lease_token=0,
+        )
+        paper.status = "queued"
+        paper.error = None
+        paper.processing_started_at = None
+        self.session.add(job)
+        try:
+            self.session.flush()
+        except IntegrityError as exc:
+            self.session.rollback()
+            active = active_job_for_paper(self.session, paper.id)
+            if active is not None:
+                if force:
+                    raise PaperProcessingError(
+                        details={
+                            "paper_id": str(paper.id),
+                            "job_id": str(active.id),
+                            "status": "processing",
+                            "reason": "ingestion_worker_still_running",
+                        }
+                    ) from exc
+                stored = self.session.get(Paper, paper.id)
+                if stored is None:
+                    raise PaperNotFoundError(
+                        details={"paper_id": str(paper.id)}
+                    ) from exc
+                return self._build_add_response(
+                    stored,
+                    job_id=active.id,
+                    status=("processing" if active.status == "running" else "queued"),
+                )
             raise PaperProcessingError(
                 details={
                     "paper_id": str(paper.id),
-                    "status": "processing",
-                    "reason": "ingestion_worker_still_running",
+                    "status": "queued",
+                    "reason": "ingestion_job_conflict",
                 }
+            ) from exc
+        self.session.commit()
+        logger.info(
+            "ingestion job enqueued job_id=%s paper_id=%s force=%s "
+            "target_index_version=%s",
+            job.id,
+            paper.id,
+            force,
+            job.target_index_version,
+        )
+        self._dispatch_worker()
+        return self._build_add_response(paper, job_id=job.id, status="queued")
+
+    def retry_paper(self, paper_id: uuid.UUID) -> AddPaperResponse:
+        """Enqueue a fresh ingestion job for one of this session's papers.
+
+        Idempotent while a job is active (the existing job is returned);
+        a ready paper is a 409 — re-adding it with ``force=true`` is the
+        rebuild path.  Failed and orphaned (queued/processing with no
+        active job) papers are enqueued for another attempt.
+        """
+
+        paper = self.session.scalar(
+            select(Paper)
+            .where(Paper.id == paper_id, self._session_condition())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if paper is None:
+            raise PaperNotFoundError(details={"paper_id": str(paper_id)})
+        active = active_job_for_paper(self.session, paper.id)
+        if active is not None:
+            self.session.rollback()
+            return self._build_add_response(
+                paper,
+                job_id=active.id,
+                status="processing" if active.status == "running" else "queued",
             )
-        return None
+        if paper.status == "ready":
+            self.session.rollback()
+            raise ConflictError(
+                "Paper is already processed; use force to re-ingest it.",
+                code="paper_already_ready",
+                details={"paper_id": str(paper_id)},
+            )
+        return self._enqueue_job(paper, force=False)
+
+    def get_paper_job(
+        self, paper_id: uuid.UUID, job_id: uuid.UUID | None = None
+    ) -> IngestionJobInfo:
+        """Latest (or addressed) job for a paper owned by this session."""
+
+        paper = self.session.scalar(
+            select(Paper).where(Paper.id == paper_id, self._session_condition())
+        )
+        if paper is None:
+            raise PaperNotFoundError(details={"paper_id": str(paper_id)})
+        if job_id is not None:
+            job = self.session.scalar(
+                select(IngestionJob).where(
+                    IngestionJob.id == job_id,
+                    IngestionJob.paper_id == paper_id,
+                )
+            )
+        else:
+            job = latest_job_for_paper(self.session, paper_id)
+        if job is None:
+            raise NotFoundError(
+                "Ingestion job not found.",
+                code="ingestion_job_not_found",
+                details={"paper_id": str(paper_id), "job_id": str(job_id or "")},
+            )
+        return job_info(job)
+
+    def get_job(self, job_id: uuid.UUID) -> IngestionJobInfo:
+        """One job by id, visible only to the owning session."""
+
+        job = self.session.scalar(
+            select(IngestionJob)
+            .join(Paper, IngestionJob.paper_id == Paper.id)
+            .where(IngestionJob.id == job_id, self._session_condition())
+        )
+        if job is None:
+            raise NotFoundError(
+                "Ingestion job not found.",
+                code="ingestion_job_not_found",
+                details={"job_id": str(job_id)},
+            )
+        return job_info(job)
 
     def _create_paper(self, discovered) -> Paper:
         published = discovered.published
@@ -458,7 +879,7 @@ class LibraryService:
             venue=discovered.venue,
             doi=discovered.doi,
             pdf_url=discovered.pdf_url,
-            status="processing",
+            status="queued",
             index_version=self.settings.index_version,
         )
 
@@ -472,117 +893,6 @@ class LibraryService:
         paper.venue = discovered.venue or paper.venue
         paper.doi = discovered.doi or paper.doi
         paper.pdf_url = discovered.pdf_url or paper.pdf_url
-
-    def _process_paper(self, paper: Paper) -> AddPaperResponse:
-        if not paper.pdf_url:
-            INGESTION_REGISTRY.end(paper.id)
-            return self._fail(
-                paper,
-                "No PDF URL available for this paper.",
-                code="missing_pdf",
-            )
-
-        document_id = uuid.uuid4()
-        request = IngestionRequest(
-            paper_id=paper.id,
-            document_id=document_id,
-            external_id=paper.external_id,
-            pdf_url=paper.pdf_url,
-            title=paper.title,
-            authors=list(paper.authors or []),
-            data_dir=self.settings.data_dir,
-            deadline_seconds=self.settings.ingestion_deadline_seconds,
-        )
-
-        started_at = time.perf_counter()
-        try:
-            result = _run_with_deadline(
-                self.services.rag.ingestion.process,
-                request,
-                self.settings.ingestion_deadline_seconds,
-                cancel_grace_seconds=self.settings.ingestion_cancel_grace_seconds,
-                kill_grace_seconds=self.settings.ingestion_kill_grace_seconds,
-                on_finished=lambda: INGESTION_REGISTRY.end(paper.id),
-            )
-        except IngestionDeadlineExceeded:
-            elapsed = int((time.perf_counter() - started_at) * 1000)
-            self._fail(
-                paper,
-                "Ingestion deadline exceeded.",
-                code="ingestion_timeout",
-                processing_time_ms=elapsed,
-            )
-            raise UpstreamTimeoutError(
-                "Ingestion deadline exceeded.",
-                code="ingestion_timeout",
-                details={"paper_id": str(paper.id)},
-            ) from None
-        except AppError as exc:
-            elapsed = int((time.perf_counter() - started_at) * 1000)
-            self._fail(
-                paper,
-                exc.message,
-                code=exc.code,
-                processing_time_ms=elapsed,
-            )
-            raise
-        except PipelineError as exc:
-            elapsed = int((time.perf_counter() - started_at) * 1000)
-            response = self._fail(
-                paper,
-                exc.message,
-                code=exc.code,
-                processing_time_ms=elapsed,
-            )
-            if "timeout" in exc.code.lower():
-                raise UpstreamTimeoutError(
-                    exc.message,
-                    code=exc.code,
-                    details=exc.details,
-                ) from exc
-            return response
-        except Exception as exc:
-            logger.exception("Unexpected ingestion failure for paper %s", paper.id)
-            elapsed = int((time.perf_counter() - started_at) * 1000)
-            self._fail(
-                paper,
-                "Ingestion failed unexpectedly.",
-                code="internal_error",
-                processing_time_ms=elapsed,
-            )
-            raise AppError(
-                "Ingestion failed unexpectedly.",
-                code="internal_error",
-                status_code=500,
-            ) from exc
-
-        elapsed = result.processing_time_ms
-        if elapsed is None:
-            elapsed = int((time.perf_counter() - started_at) * 1000)
-
-        try:
-            self._validate_result(result)
-            self._persist_result(paper, request, result)
-        except IngestionError as exc:
-            return self._fail(
-                paper,
-                exc.message,
-                code=exc.code,
-                processing_time_ms=elapsed,
-            )
-        except Exception as exc:
-            self._fail(
-                paper,
-                "Failed to store ingestion result.",
-                code="persistence_failed",
-                processing_time_ms=elapsed,
-            )
-            raise AppError(
-                "Failed to store ingestion result.",
-                code="persistence_failed",
-                status_code=500,
-            ) from exc
-        return self._build_add_response(paper, processing_time_ms=elapsed)
 
     def _validate_result(self, result: IngestionResult) -> None:
         if not result.chunks:
@@ -671,7 +981,15 @@ class LibraryService:
         paper: Paper,
         request: IngestionRequest,
         result: IngestionResult,
+        *,
+        commit: bool = True,
     ) -> None:
+        """Replace the paper's document/chunks with the ingestion result.
+
+        With ``commit=False`` the writes are only flushed: the ingestion
+        worker fuses this with the fenced job-success update in a single
+        transaction so a stale attempt's result can never commit.
+        """
         existing = self.session.scalar(
             select(Document)
             .options(selectinload(Document.chunks))
@@ -696,7 +1014,10 @@ class LibraryService:
         paper.error = None
         paper.index_version = result.index_version
         paper.processing_started_at = None
-        self.session.commit()
+        if commit:
+            self.session.commit()
+        else:
+            self.session.flush()
 
     def _can_reuse(self, document: Document, result: IngestionResult) -> bool:
         if document.status != "extracted":
@@ -862,6 +1183,8 @@ class LibraryService:
         *,
         processing_time_ms: int | None = None,
         reused: bool | None = None,
+        job_id: uuid.UUID | None = None,
+        status: str | None = None,
     ) -> AddPaperResponse:
         document = self.session.scalar(
             select(Document).where(Document.paper_id == paper.id)
@@ -872,7 +1195,8 @@ class LibraryService:
         references_count = len(document.references_json or []) if document else 0
         return AddPaperResponse(
             paper_id=paper.id,
-            status=paper.status,
+            status=status or paper.status,
+            job_id=job_id,
             document_id=document.id if document else None,
             chunk_count=int(chunk_count or 0),
             references_count=references_count,
@@ -902,6 +1226,17 @@ class LibraryService:
         if paper is None:
             raise PaperNotFoundError(details={"paper_id": str(paper_id)})
 
+        active_job = active_job_for_paper(self.session, paper.id)
+        if active_job is not None:
+            self.session.rollback()
+            raise PaperProcessingError(
+                details={
+                    "paper_id": str(paper_id),
+                    "job_id": str(active_job.id),
+                    "status": paper.status,
+                    "reason": "ingestion_job_active",
+                }
+            )
         if INGESTION_REGISTRY.is_active(paper_id):
             self.session.rollback()
             raise PaperProcessingError(
@@ -1035,9 +1370,15 @@ class LibraryService:
             status=paper.status,
             error=paper.error,
             index_version=paper.index_version,
-            processing_started_at=paper.processing_started_at,
-            added_at=paper.added_at,
+            processing_started_at=_as_aware(paper.processing_started_at),
+            added_at=_as_aware(paper.added_at),
+            updated_at=_as_aware(paper.updated_at),
             document=document_info,
             chunk_count=int(chunk_count or 0),
             references=references,
+            job=(
+                job_info(latest)
+                if (latest := latest_job_for_paper(self.session, paper.id))
+                else None
+            ),
         )

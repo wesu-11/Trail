@@ -10,7 +10,10 @@ def test_health_is_liveness_only(client):
 def test_health_db_is_reported_separately(client):
     response = client.get("/api/v1/health/db")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "services": {}}
+    body = response.json()
+    assert body["status"] == "ok"
+    # Pool utilization is exposed without changing the response schema.
+    assert {"pool_checkedout", "pool_size", "pool_overflow"} <= set(body["services"])
 
 
 def test_health_rag_reports_available_components(client):

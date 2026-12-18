@@ -4,7 +4,10 @@ Chunks never cross section boundaries, the abstract is kept as its own chunk(s),
 and the reference list is excluded.  Splitting happens on sentence boundaries with
 a configurable token overlap; an oversized sentence is split on word boundaries.
 Chunk text is always an exact slice of the normalized document text so it can be
-used verbatim for quote verification.
+used verbatim for quote verification.  Within one section run the chunk spans
+(ignoring intentional overlap) partition the run: every character of the run,
+including the whitespace between sentences, words and lines, is covered by at
+least one chunk.
 
 A section's own body blocks may be interrupted by nested subsections.  Each
 contiguous run of a section's own text is chunked separately, so a parent
@@ -20,6 +23,7 @@ those chunks are flagged and exposed to retrieval via chunk metadata.
 from __future__ import annotations
 
 import re
+from collections import deque
 
 from rag.ingestion.config import IngestionConfig
 from rag.ingestion.context import embedding_context_prefix
@@ -27,7 +31,10 @@ from rag.ingestion.contracts import IngestionError
 from rag.ingestion.tokens import TokenCounter, estimate_tokens
 from rag.ingestion.types import ChunkSpan, SectionNode, StructuredDocument
 
-_SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+")
+# Latin terminators are only boundaries when whitespace follows (so "e.g."
+# and decimals survive); CJK terminators are boundaries on their own because
+# those scripts do not put spaces between sentences.
+_SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])|(?<=…)\s*|(?<=؟)\s+")
 _NUMERIC_TOKEN_RE = re.compile(r"[-−+]?\d+(?:[.,]\d+)?%?")
 # A chunk is a table fragment when most of its lines are table rows.
 _TABLE_FRAGMENT_RATIO = 0.6
@@ -57,24 +64,30 @@ _ABBREVIATIONS = (
 
 
 def _sentence_spans(text: str, base: int) -> list[tuple[int, int]]:
+    """Sentence segments partitioning ``text``.
+
+    Each segment ends where the next begins (the boundary match includes any
+    whitespace after the terminator), so no separator characters are dropped
+    between sentences or at the ends of the text.
+    """
+
+    if not text:
+        return []
     spans: list[tuple[int, int]] = []
     start = 0
     for match in _SENTENCE_BOUNDARY_RE.finditer(text):
         prefix = text[start : match.start()].rstrip().lower()
         if any(prefix.endswith(abbreviation) for abbreviation in _ABBREVIATIONS):
             continue
-        spans.append((start, match.start()))
-        start = match.end()
-    spans.append((start, len(text)))
-    result: list[tuple[int, int]] = []
-    for span_start, span_end in spans:
-        while span_start < span_end and text[span_start].isspace():
-            span_start += 1
-        while span_end > span_start and text[span_end - 1].isspace():
-            span_end -= 1
-        if span_end > span_start:
-            result.append((base + span_start, base + span_end))
-    return result
+        end = match.end()
+        if end > start:
+            spans.append((base + start, base + end))
+        start = end
+    if start < len(text):
+        spans.append((base + start, base + len(text)))
+    elif not spans:
+        spans.append((base, base + len(text)))
+    return spans
 
 
 def _word_spans(text: str, base: int) -> list[tuple[int, int]]:
@@ -84,14 +97,26 @@ def _word_spans(text: str, base: int) -> list[tuple[int, int]]:
     return spans
 
 
+def _word_unit_spans(text: str, base: int) -> list[tuple[int, int]]:
+    """Word units partitioning ``text``: each word plus its trailing whitespace."""
+
+    words = _word_spans(text, base)
+    units: list[tuple[int, int]] = []
+    start = base
+    for index in range(len(words)):
+        end = words[index + 1][0] if index + 1 < len(words) else base + len(text)
+        units.append((start, end))
+        start = end
+    return units
+
+
 def _line_spans(text: str, base: int) -> list[tuple[int, int]]:
+    """Physical line segments partitioning ``text``, terminators included."""
+
     spans: list[tuple[int, int]] = []
     offset = 0
     for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped:
-            start = offset + (len(line) - len(line.lstrip()))
-            spans.append((base + start, base + start + len(stripped)))
+        spans.append((base + offset, base + offset + len(line)))
         offset += len(line)
     return spans
 
@@ -155,10 +180,10 @@ class SectionAwareChunker:
         self,
         config: IngestionConfig | None = None,
         *,
-        token_counter: TokenCounter = estimate_tokens,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         self.config = config or IngestionConfig()
-        self.token_counter = token_counter
+        self.token_counter = token_counter or estimate_tokens
 
     def chunk(
         self, document: StructuredDocument, *, title: str | None = None
@@ -318,9 +343,13 @@ class SectionAwareChunker:
                 <= limit
             )
 
-        pending = [(start, end, flags)]
+        # A deque keeps re-queueing split pieces linear instead of shifting
+        # the whole pending list on every insertion.
+        pending: deque[tuple[int, int, dict[str, object] | None]] = deque(
+            [(start, end, flags)]
+        )
         while pending:
-            piece_start, piece_end, piece_flags = pending.pop(0)
+            piece_start, piece_end, piece_flags = pending.popleft()
             if fits(piece_start, piece_end):
                 yield piece_start, piece_end, piece_flags
                 continue
@@ -336,10 +365,14 @@ class SectionAwareChunker:
                         "chunk_max_tokens": limit,
                     },
                 )
-            pending[0:0] = [
-                (piece_begin, piece_end_, piece_flags or {"oversized_sentence": True})
-                for piece_begin, piece_end_ in pieces
-            ]
+            for piece_begin, piece_end_ in reversed(pieces):
+                pending.appendleft(
+                    (
+                        piece_begin,
+                        piece_end_,
+                        piece_flags or {"oversized_sentence": True},
+                    )
+                )
 
     def _hard_split(
         self, text: str, base: int, max_tokens: int
@@ -361,17 +394,20 @@ class SectionAwareChunker:
         falls back to word (then character) splitting.
         """
 
+        # Line segments partition the text, so flushed pieces end exactly
+        # where the next line begins: indentation, blank lines and line
+        # terminators stay attached to the piece that contains their line.
         pieces: list[tuple[int, int]] = []
-        current_start: int | None = None
-        current_end = 0
+        current_start = base
+        has_line = False
         for line_start, line_end in _line_spans(text, base):
             if (
                 self.token_counter(text[line_start - base : line_end - base])
                 > max_tokens
             ):
-                if current_start is not None:
-                    pieces.append((current_start, current_end))
-                    current_start = None
+                if has_line:
+                    pieces.append((current_start, line_start))
+                    has_line = False
                 pieces.extend(
                     self._word_hard_split(
                         text[line_start - base : line_end - base],
@@ -379,53 +415,56 @@ class SectionAwareChunker:
                         max_tokens,
                     )
                 )
+                current_start = line_end
                 continue
-            if (
-                current_start is not None
-                and self.token_counter(text[current_start - base : line_end - base])
+            if has_line and (
+                self.token_counter(text[current_start - base : line_end - base])
                 > max_tokens
             ):
-                pieces.append((current_start, current_end))
-                current_start = None
-            if current_start is None:
+                pieces.append((current_start, line_start))
                 current_start = line_start
-            current_end = line_end
-        if current_start is not None:
-            pieces.append((current_start, current_end))
+            has_line = True
+        if has_line:
+            pieces.append((current_start, base + len(text)))
+        elif not pieces and text:
+            pieces.append((base, base + len(text)))
         return pieces
 
     def _word_hard_split(
         self, text: str, base: int, max_tokens: int
     ) -> list[tuple[int, int]]:
+        # Units are words with their trailing whitespace (see
+        # ``_word_unit_spans``) and partition the text, so a flushed piece
+        # ends exactly where the next unit begins and no separator is lost.
         pieces: list[tuple[int, int]] = []
-        current_start: int | None = None
-        current_end = 0
-        for word_start, word_end in _word_spans(text, base):
+        current_start = base
+        has_unit = False
+        for unit_start, unit_end in _word_unit_spans(text, base):
+            if (
+                self.token_counter(text[unit_start - base : unit_end - base])
+                > max_tokens
+            ):
+                if has_unit:
+                    pieces.append((current_start, unit_start))
+                    has_unit = False
+                pieces.extend(
+                    self._split_long_word(text, base, unit_start, unit_end, max_tokens)
+                )
+                current_start = unit_end
+                continue
             # Count the joined span, whitespace included: summing word counts
             # would let the separators between them overflow the budget.
-            if (
-                self.token_counter(text[word_start - base : word_end - base])
+            if has_unit and (
+                self.token_counter(text[current_start - base : unit_end - base])
                 > max_tokens
             ):
-                if current_start is not None:
-                    pieces.append((current_start, current_end))
-                    current_start = None
-                pieces.extend(
-                    self._split_long_word(text, base, word_start, word_end, max_tokens)
-                )
-                continue
-            if (
-                current_start is not None
-                and self.token_counter(text[current_start - base : word_end - base])
-                > max_tokens
-            ):
-                pieces.append((current_start, current_end))
-                current_start = None
-            if current_start is None:
-                current_start = word_start
-            current_end = word_end
-        if current_start is not None:
-            pieces.append((current_start, current_end))
+                pieces.append((current_start, unit_start))
+                current_start = unit_start
+            has_unit = True
+        if has_unit:
+            pieces.append((current_start, base + len(text)))
+        elif not pieces and text:
+            pieces.append((base, base + len(text)))
         return pieces
 
     def _split_long_word(
@@ -438,22 +477,31 @@ class SectionAwareChunker:
     ) -> list[tuple[int, int]]:
         """Split a single oversized word by characters.
 
-        Per-character counts never underestimate the joined token count, so each
-        piece is guaranteed to stay within ``max_tokens``.
+        Per-character counts are *not* a safe bound for the joined string: a
+        tokenizer merge can make the concatenation longer than the sum of its
+        parts.  Every candidate is therefore measured as a whole and bisected
+        until it fits.  The emitted spans partition the original word exactly,
+        so no character is dropped or duplicated.
         """
 
         pieces: list[tuple[int, int]] = []
-        piece_start = word_start
-        tokens = 0
-        for position in range(word_start, word_end):
-            char_tokens = self.token_counter(text[position - base])
-            if tokens + char_tokens > max_tokens and position > piece_start:
-                pieces.append((piece_start, position))
-                piece_start = position
-                tokens = 0
-            tokens += char_tokens
-        if piece_start < word_end:
-            pieces.append((piece_start, word_end))
+        # ``deque.popleft``/``appendleft`` are O(1); list ``pop(0)`` and
+        # front insertion shift the whole pending list on every bisection,
+        # which is quadratic in the number of pieces for a very long word.
+        pending: deque[tuple[int, int]] = deque([(word_start, word_end)])
+        while pending:
+            start, end = pending.popleft()
+            if (
+                self.token_counter(text[start - base : end - base]) <= max_tokens
+                or end - start <= 1
+            ):
+                # A single character that still does not fit is emitted
+                # as-is; ``_fit`` turns that into a clear ingestion error.
+                pieces.append((start, end))
+                continue
+            middle = (start + end) // 2
+            pending.appendleft((middle, end))
+            pending.appendleft((start, middle))
         return pieces
 
 

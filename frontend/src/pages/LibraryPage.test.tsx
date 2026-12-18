@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/errors'
@@ -52,6 +52,29 @@ describe('LibraryPage', () => {
     const banner = await screen.findByRole('alert')
     expect(banner).toHaveTextContent('Database is down.')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+
+  it('cancels the library request when the page unmounts', async () => {
+    const base = fastMock()
+    let signal: AbortSignal | undefined
+    const api = {
+      ...base,
+      listLibrary: (
+        _params?: { limit?: number; offset?: number },
+        received?: AbortSignal,
+      ) => {
+        signal = received
+        return new Promise<never>(() => undefined)
+      },
+    }
+    const { unmount } = renderWithProviders(<AppRoutes />, { api, route: '/library' })
+
+    await waitFor(() => expect(signal).toBeDefined())
+    expect(signal?.aborted).toBe(false)
+
+    unmount()
+    expect(signal?.aborted).toBe(true)
   })
 
   it('navigates to the paper detail page from the list', async () => {

@@ -6,6 +6,7 @@ import { EmptyState } from '../components/EmptyState'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { StatusBadge } from '../components/StatusBadge'
 import { LibrarySkeleton } from '../components/Skeleton'
+import { ingestionRefetchInterval } from '../lib/polling'
 import { btnPrimary } from '../lib/styles'
 
 function formatDate(iso: string | undefined): string {
@@ -19,17 +20,28 @@ export function LibraryPage() {
   const api = useApi()
   const library = useQuery({
     queryKey: ['library'],
-    queryFn: () => api.listLibrary({ limit: 100 }),
+    // React Query cancels the read on navigation via this signal.
+    queryFn: ({ signal }) => api.listLibrary({ limit: 100 }, signal),
+    // Poll only while something can still change; terminal states stop it.
+    refetchInterval: (query) => {
+      const active = query.state.data?.items.find(
+        (item) => ingestionRefetchInterval(item.status) !== false,
+      )
+      // Always a number while active: `undefined` would disable polling.
+      return active ? ingestionRefetchInterval(active.status, query) : false
+    },
   })
 
-  if (library.isPending) return <LibrarySkeleton />
-  if (library.isError) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
-        <ErrorBanner error={library.error} onRetry={() => void library.refetch()} />
-      </div>
-    )
+  if (!library.data) {
+    if (library.isError) {
+      return (
+        <div className="space-y-4">
+          <h1 className="text-2xl font-medium tracking-tight text-zinc-100">Your library</h1>
+          <ErrorBanner error={library.error} onRetry={() => void library.refetch()} />
+        </div>
+      )
+    }
+    return <LibrarySkeleton />
   }
 
   const items = library.data.items
@@ -43,6 +55,11 @@ export function LibraryPage() {
           references, search within it, or ask a cited question.
         </p>
       </div>
+
+      {/* A failed background poll keeps the last good list visible. */}
+      {library.isError && (
+        <ErrorBanner error={library.error} onRetry={() => void library.refetch()} />
+      )}
 
       {items.length === 0 ? (
         <EmptyState
@@ -76,7 +93,9 @@ export function LibraryPage() {
                     {item.status === 'failed' && (
                       <span className="text-red-400/80">Processing failed — open to retry</span>
                     )}
-                    {item.status === 'processing' && <span>Processing in progress…</span>}
+                    {(item.status === 'queued' || item.status === 'processing') && (
+                      <span>{item.status === 'queued' ? 'Waiting to process…' : 'Processing in progress…'}</span>
+                    )}
                     {item.added_at && <span>Added {formatDate(item.added_at)}</span>}
                   </p>
                 </Link>

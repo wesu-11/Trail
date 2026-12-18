@@ -59,6 +59,21 @@ export function resolveApiBaseUrl(explicitBaseUrl?: string, env?: ApiClientEnv):
 
 const API_PREFIX = '/api/v1'
 
+/**
+ * True for aborts requested by the caller (navigation, unmount, superseded
+ * request).  They are cancellation, not a network failure, so they must reach
+ * React Query / the component unchanged instead of becoming a network_error
+ * banner.
+ */
+export function isAbortError(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted) return true
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'AbortError'
+  )
+}
+
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
@@ -91,9 +106,11 @@ export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
           ...init?.headers,
         },
       })
-    } catch {
+    } catch (error) {
+      if (isAbortError(error, init?.signal)) throw error
       throw new ApiError(0, 'network_error', 'Could not reach the Trail API.')
     }
+    if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
 
     let body: unknown = null
     try {
@@ -109,41 +126,66 @@ export function createHttpClient(options: HttpClientOptions = {}): TrailApi {
   return {
     health: () => request(`${API_PREFIX}/health`),
 
-    discovery: (params: DiscoveryParams) =>
+    discovery: (params: DiscoveryParams, signal?: AbortSignal) =>
       request(
         `${API_PREFIX}/discovery/papers${buildQuery({
           q: params.q,
           limit: params.limit,
           offset: params.offset,
         })}`,
+        { signal },
       ),
 
-    addLibraryPaper: (externalId: string) => {
+    addLibraryPaper: (externalId: string, signal?: AbortSignal) => {
       const body: AddPaperRequest = { external_id: externalId }
       return request(`${API_PREFIX}/library/papers`, {
         method: 'POST',
         body: JSON.stringify(body),
+        signal,
       })
     },
 
-    listLibrary: (params: PageParams = {}) =>
-      request(
-        `${API_PREFIX}/library/papers${buildQuery({ limit: params.limit, offset: params.offset })}`,
-      ),
+    getIngestionJob: (jobId: string, signal?: AbortSignal) =>
+      request(`/api/v1/library/jobs/${encodeURIComponent(jobId)}`, { signal }),
 
-    getPaper: (paperId: string) =>
-      request(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`),
-
-    deleteLibraryPaper: (paperId: string) =>
-      request<void>(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`, {
-        method: 'DELETE',
+    retryLibraryPaper: (paperId: string, signal?: AbortSignal) =>
+      request(`/api/v1/library/papers/${encodeURIComponent(paperId)}/retry`, {
+        method: 'POST',
+        signal,
       }),
 
-    searchPaper: (search: SearchRequest) =>
-      request(`${API_PREFIX}/search`, { method: 'POST', body: JSON.stringify(search) }),
+    listLibrary: (params: PageParams = {}, signal?: AbortSignal) =>
+      request(
+        `${API_PREFIX}/library/papers${buildQuery({ limit: params.limit, offset: params.offset })}`,
+        { signal },
+      ),
 
-    ask: (ask: AskRequest) => request(`${API_PREFIX}/ask`, { method: 'POST', body: JSON.stringify(ask) }),
+    getPaper: (paperId: string, signal?: AbortSignal) =>
+      request(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`, {
+        signal,
+      }),
 
-    getAnswer: (answerId: string) => request(`${API_PREFIX}/answers/${encodeURIComponent(answerId)}`),
+    deleteLibraryPaper: (paperId: string, signal?: AbortSignal) =>
+      request<void>(`${API_PREFIX}/library/papers/${encodeURIComponent(paperId)}`, {
+        method: 'DELETE',
+        signal,
+      }),
+
+    searchPaper: (search: SearchRequest, signal?: AbortSignal) =>
+      request(`${API_PREFIX}/search`, {
+        method: 'POST',
+        body: JSON.stringify(search),
+        signal,
+      }),
+
+    ask: (ask: AskRequest, signal?: AbortSignal) =>
+      request(`${API_PREFIX}/ask`, {
+        method: 'POST',
+        body: JSON.stringify(ask),
+        signal,
+      }),
+
+    getAnswer: (answerId: string, signal?: AbortSignal) =>
+      request(`${API_PREFIX}/answers/${encodeURIComponent(answerId)}`, { signal }),
   }
 }

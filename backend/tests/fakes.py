@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
@@ -71,6 +72,13 @@ class FakeIngestion:
         self.parser_name = "fake-parser"
         self.parser_version = "1.0"
         self.duplicate_chunk_index = False
+        # Worker-failure simulation: hard-exit the child, kill it with a
+        # signal, make the raised exception unpicklable *after* it reached
+        # the child, or return a result that cannot be pickled back.
+        self.exit_code: int | None = None
+        self.kill_signal: int | None = None
+        self.unpicklable_error = False
+        self.unpicklable_result = False
         self.started = manager.Event() if manager else threading.Event()
         self.finished = manager.Event() if manager else threading.Event()
         self.finished.set()
@@ -99,7 +107,15 @@ class FakeIngestion:
                 else:
                     time.sleep(self.delay)
             request.raise_if_cancelled()
+            if self.kill_signal is not None:
+                os.kill(os.getpid(), self.kill_signal)
+            if self.exit_code is not None:
+                os._exit(self.exit_code)
             if self.error is not None:
+                if self.unpicklable_error:
+                    # Attach a lock in the child only: the exception travels
+                    # to the worker fine, but cannot be pickled back.
+                    self.error.extra_state = threading.Lock()
                 raise self.error
             embedding_dim = self._metadata("embedding_dim", 384)
             chunks = []
@@ -132,12 +148,16 @@ class FakeIngestion:
                 embedding_dim=embedding_dim,
                 embedding_normalized=self._metadata("embedding_normalized", True),
                 index_version=self._metadata(
-                    "index_version", "minilm-l6-v2__dim384__chunk-v2"
+                    "index_version", "minilm-l6-v2__dim384__chunk-v4"
                 ),
-                chunking_version=self._metadata("chunking_version", "v2"),
+                chunking_version=self._metadata("chunking_version", "v4"),
                 page_count=8,
                 references=["Reference one", "Reference two"],
-                warnings=list(self.warnings),
+                warnings=(
+                    [threading.Lock()]
+                    if self.unpicklable_result
+                    else list(self.warnings)
+                ),
                 processing_time_ms=250,
                 parser_name=self.parser_name,
                 parser_version=self.parser_version,
@@ -211,12 +231,26 @@ class FakeContextBuilder:
         return ContextBundle(prompt=prompt, chunks=chunks, estimated_tokens=50)
 
 
+class _MetadataOutput(dict):
+    """Dict output carrying a ``generation_metadata`` attribute (Task 6)."""
+
+    generation_metadata: dict | None = None
+
+
 class FakeGenerator:
     provider_name = "fake"
     model_name = "fake-model"
 
     def __init__(self) -> None:
         self.error: Exception | None = None
+        # Per-call overrides for repair tests (consumed in order; a ``None``
+        # entry means "this call succeeds", then the plain ``error``/``output``
+        # fields apply again).
+        self.error_sequence: list[Exception | None] = []
+        self.outputs: list[dict] = []
+        self.prompts: list[str] = []
+        self.generation_metadata: dict | None = None
+        self.closed = False
         self.output: dict = {
             "answer": "The model used a dropout rate of 0.5.",
             "claims": [
@@ -240,15 +274,37 @@ class FakeGenerator:
         max_tokens: int | None = None,
     ) -> dict:
         self.calls += 1
-        if self.error is not None:
+        self.prompts.append(prompt)
+        if self.error_sequence:
+            queued_error = self.error_sequence.pop(0)
+            if queued_error is not None:
+                raise queued_error
+        elif self.error is not None:
             raise self.error
+        if self.outputs:
+            queued_output = self.outputs.pop(0)
+            if self.generation_metadata is not None:
+                output = _MetadataOutput(queued_output)
+                output.generation_metadata = dict(self.generation_metadata)
+                return output
+            return queued_output
+        if self.generation_metadata is not None:
+            output = _MetadataOutput(self.output)
+            output.generation_metadata = dict(self.generation_metadata)
+            return output
         return self.output
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakeValidator:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.result: ValidationResult | None = None
+        # Per-call overrides for repair tests (consumed in order).
+        self.results: list[ValidationResult] = []
+        self.retrieved_chunks: list[list[RetrievedChunk]] = []
         self.calls = 0
 
     def validate(
@@ -257,8 +313,11 @@ class FakeValidator:
         retrieved_chunks: list[RetrievedChunk],
     ) -> ValidationResult:
         self.calls += 1
+        self.retrieved_chunks.append(list(retrieved_chunks))
         if self.error is not None:
             raise self.error
+        if self.results:
+            return self.results.pop(0)
         if self.result is not None:
             return self.result
         if not retrieved_chunks:

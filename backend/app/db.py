@@ -76,7 +76,20 @@ class UUIDArray(TypeDecorator):
         ]
 
 
-def create_engine_and_session_factory(database_url: str):
+def create_engine_and_session_factory(
+    database_url: str,
+    *,
+    pool_size: int | None = None,
+    max_overflow: int | None = None,
+) -> tuple[Any, Any]:
+    """Create a SQLAlchemy engine and session factory.
+
+    Pool sizes may be overridden via keyword arguments; if omitted, the
+    values from ``app.config.Settings`` are used.
+
+    For SQLite an in-process ``StaticPool`` is used; for PostgreSQL the
+    default ``QueuePool`` is configured with the given size/overflow.
+    """
     from sqlalchemy import create_engine
     from sqlalchemy.pool import StaticPool
 
@@ -86,10 +99,26 @@ def create_engine_and_session_factory(database_url: str):
         )
 
     kwargs: dict[str, Any] = {"pool_pre_ping": True}
+
     if database_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if database_url in {"sqlite://", "sqlite:///:memory:"}:
+            # StaticPool accepts no pool_size/max_overflow.
             kwargs["poolclass"] = StaticPool
+    else:
+        # PostgreSQL (or other DBAPI): QueuePool with explicit settings.
+        # Read Settings lazily: SQLite callers (unit tests) must not need a
+        # configured DATABASE_URL just to build an in-memory engine.
+        from app.config import get_settings  # late import to avoid circular deps
+
+        settings = get_settings()
+        kwargs["pool_size"] = (
+            pool_size if pool_size is not None else settings.pg_pool_size
+        )
+        kwargs["max_overflow"] = (
+            max_overflow if max_overflow is not None else settings.pg_max_overflow
+        )
+
     engine = create_engine(database_url, **kwargs)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     return engine, factory

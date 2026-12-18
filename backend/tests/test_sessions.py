@@ -31,9 +31,20 @@ def _second_client(app) -> TestClient:
 
 
 def _add(client, external_id="2401.00001"):
+    from tests.conftest import wait_for_paper
+
     response = client.post("/api/v1/library/papers", json={"external_id": external_id})
-    assert response.status_code == 200, response.text
-    return response.json()
+    assert response.status_code in (200, 202), response.text
+    body = response.json()
+    if response.status_code == 200:
+        return body
+    detail = wait_for_paper(client, body["paper_id"])
+    assert detail["status"] == "ready", detail
+    return {
+        **body,
+        **detail,
+        "document_id": (detail.get("document") or {}).get("document_id"),
+    }
 
 
 def _library_ids(client):
@@ -96,7 +107,7 @@ def _seed_session_paper(
             embedding_revision="test-revision",
             embedding_dim=384,
             embedding_normalized=True,
-            chunking_version="v2",
+            chunking_version=settings.chunking_version,
             index_version=settings.index_version,
             status="extracted",
         )
@@ -115,7 +126,7 @@ def _seed_session_paper(
             embedding_dim=384,
             embedding_normalized=True,
             index_version=settings.index_version,
-            chunking_version="v2",
+            chunking_version=settings.chunking_version,
         )
         session.add(chunk)
         session.commit()

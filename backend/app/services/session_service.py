@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Paper, ResearchSession
+from app.models import IngestionJob, Paper, ResearchSession
 
 logger = logging.getLogger("trail.sessions")
 
@@ -75,15 +75,38 @@ def has_active_ingestion(
     """
 
     active = set(active_paper_ids)
+    # The durable job queue is authoritative: a queued or running job for
+    # this session blocks cleanup regardless of in-process registries
+    # (which are empty after a restart).
+    active_job = db.scalars(
+        select(IngestionJob)
+        .join(Paper, IngestionJob.paper_id == Paper.id)
+        .where(
+            Paper.session_id == research_session_id,
+            IngestionJob.status.in_(("queued", "running")),
+        )
+        .limit(1)
+    ).first()
+    if active_job is not None:
+        return True
     papers = db.scalars(
         select(Paper).where(
             Paper.session_id == research_session_id,
-            Paper.status == "processing",
+            Paper.status.in_(("queued", "processing")),
         )
     ).all()
     for paper in papers:
         if paper.id in active:
             return True
+        if paper.status == "queued":
+            # Orphan queued rows (no job) only block cleanup while fresh;
+            # the startup reconciliation fails stale ones explicitly.
+            touched = _as_aware(paper.updated_at) or _as_aware(paper.added_at)
+            if touched is None:
+                return True
+            if (now - touched).total_seconds() <= processing_stale_seconds:
+                return True
+            continue
         started = _as_aware(paper.processing_started_at)
         if started is None:
             return True

@@ -9,18 +9,41 @@ from sqlalchemy import select
 from app.interfaces import IngestionError
 from app.models import Chunk, Document, Paper
 from app.services.library_service import LibraryService
+from tests.conftest import wait_for_paper
+
+
+def _post_and_settle(client, payload):
+    """POST a paper, then poll until the background job settles.
+
+    Returns ``(post_response, settled_detail)``; for a synchronously reused
+    ready paper the POST body already is the settled state.
+    """
+
+    response = client.post("/api/v1/library/papers", json=payload)
+    assert response.status_code in (200, 202), response.text
+    body = response.json()
+    if response.status_code == 200:
+        return response, body
+    return response, wait_for_paper(client, body["paper_id"])
 
 
 def test_add_paper_processes_and_persists(client, bundle, db_session, settings):
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200, response.text
-    body = response.json()
+    # Prompt 202 with a durable job; ingestion completes in the background.
+    assert response.status_code == 202, response.text
+    accepted = response.json()
+    assert accepted["status"] == "queued"
+    assert accepted["job_id"] is not None
+
+    body = wait_for_paper(client, accepted["paper_id"])
     assert body["status"] == "ready"
     assert body["chunk_count"] == 2
-    assert body["references_count"] == 2
-    assert body["document_id"] is not None
-    assert body["processing_time_ms"] == 250
+    assert len(body["references"]) == 2
+    assert body["document"] is not None
+    assert body["document"]["document_id"] is not None
     assert body["error"] is None
+    assert body["job"]["job_id"] == accepted["job_id"]
+    assert body["job"]["processing_time_ms"] == 250
     assert len(bundle.ingestion.calls) == 1
 
     paper_id = uuid.UUID(body["paper_id"])
@@ -46,38 +69,42 @@ def test_add_unknown_paper_returns_404(client):
     assert response.json()["error"]["code"] == "paper_not_found"
 
 
-def test_add_while_processing_returns_conflict(client, ready_paper, bundle, db_session):
+def test_add_while_processing_without_job_recovers(
+    client, ready_paper, bundle, db_session
+):
+    # A processing row with no active job is orphaned (e.g. left by a
+    # pre-queue worker): re-adding enqueues a recovery job instead of 409.
     paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
     paper.status = "processing"
     paper.processing_started_at = datetime.now(UTC)
     db_session.commit()
 
     response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 409
-    body = response.json()
-    assert body["error"]["code"] == "paper_processing"
-    assert body["error"]["details"]["paper_id"] == ready_paper["paper_id"]
-    assert len(bundle.ingestion.calls) == 1
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "queued"
+
+    settled = wait_for_paper(client, ready_paper["paper_id"])
+    assert settled["status"] == "ready"
+    assert len(bundle.ingestion.calls) == 2
 
 
 def test_failed_ingestion_returns_failed_and_can_retry(client, bundle, db_session):
     bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    response, body = _post_and_settle(client, {"external_id": "2401.00001"})
+    assert response.status_code == 202
     assert body["status"] == "failed"
     assert body["error"] == "extraction_failed: boom"
     assert body["chunk_count"] == 0
 
     paper_id = uuid.UUID(body["paper_id"])
+    db_session.expire_all()
     stored = db_session.get(Paper, paper_id)
     assert stored is not None
     assert stored.status == "failed"
 
     bundle.ingestion.error = None
-    retry = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert retry.status_code == 200
-    retry_body = retry.json()
+    retry, retry_body = _post_and_settle(client, {"external_id": "2401.00001"})
+    assert retry.status_code == 202
     assert retry_body["status"] == "ready"
     assert retry_body["chunk_count"] == 2
     assert retry_body["paper_id"] == body["paper_id"]
@@ -86,9 +113,7 @@ def test_failed_ingestion_returns_failed_and_can_retry(client, bundle, db_sessio
 
 def test_empty_extraction_marks_paper_failed(client, bundle):
     bundle.ingestion.chunk_count = 0
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "failed"
     assert body["chunk_count"] == 0
     assert body["error"].startswith("no_extractable_text")
@@ -121,15 +146,13 @@ def test_get_missing_paper_returns_404(client):
 
 
 def test_add_paper_normalizes_url_and_reuses(client, bundle, db_session):
-    response = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "https://arxiv.org/pdf/2401.00001v2.pdf"},
+    _response, body = _post_and_settle(
+        client, {"external_id": "https://arxiv.org/pdf/2401.00001v2.pdf"}
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
     assert body["status"] == "ready"
     assert bundle.discovery.get_calls == ["2401.00001"]
 
+    db_session.expire_all()
     paper = db_session.get(Paper, uuid.UUID(body["paper_id"]))
     assert paper.external_id == "2401.00001"
 
@@ -158,13 +181,12 @@ def test_ingestion_metadata_mismatch_marks_failed(
     client, bundle, db_session, field, value, code
 ):
     bundle.ingestion.metadata[field] = value
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "failed"
     assert body["error"].startswith(f"{code}:")
     assert body["chunk_count"] == 0
 
+    db_session.expire_all()
     stored = db_session.get(Paper, uuid.UUID(body["paper_id"]))
     assert stored.status == "failed"
 
@@ -190,6 +212,50 @@ def test_add_ready_paper_with_stale_index_returns_422(
     assert len(bundle.ingestion.calls) == 1
 
 
+def test_pinned_index_version_override_reuses_paper_despite_chunking_change(
+    client, ready_paper, settings, bundle, db_session
+):
+    # Simulate a paper indexed before a chunking change, with the operator
+    # pinning index_version to that paper's version. The pin wins over the
+    # derived (v4) version: the ready paper is reused without re-ingestion
+    # even though settings.chunking_version no longer matches the paper's
+    # chunking, and search still serves it. This is the documented footgun:
+    # changing chunking_version alone does not invalidate pinned indexes.
+    paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
+    paper.index_version = "pinned-v2"
+    db_session.commit()
+    settings.index_version_override = "pinned-v2"
+    assert settings.chunking_version == "v4"
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 200, response.text
+    assert response.json()["reused"] is True
+    assert len(bundle.ingestion.calls) == 1
+
+    search = client.post(
+        "/api/v1/search",
+        json={
+            "paper_id": ready_paper["paper_id"],
+            "query": "dropout rate",
+            "limit": 1,
+        },
+    )
+    assert search.status_code == 200, search.text
+
+
+def test_changing_index_version_override_invalidates_paper(
+    client, ready_paper, settings, bundle
+):
+    # Rotating (or newly pinning) the override is what invalidates: the
+    # derived v4 paper no longer matches the pinned current version.
+    settings.index_version_override = "pinned-other"
+
+    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "index_version_mismatch"
+    assert len(bundle.ingestion.calls) == 1
+
+
 def test_reprocessing_unchanged_content_reuses_ids_and_answers(
     client, ready_paper, bundle, db_session
 ):
@@ -210,11 +276,9 @@ def test_reprocessing_unchanged_content_reuses_ids_and_answers(
         select(Chunk.id).where(Chunk.paper_id == paper.id)
     ).all()
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "ready"
-    assert body["document_id"] == ready_paper["document_id"]
+    assert body["document"]["document_id"] == ready_paper["document_id"]
 
     db_session.expire_all()
     document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
@@ -247,11 +311,9 @@ def test_failed_reprocessing_preserves_existing_document_and_answer(
     bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
     db_session.commit()
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "failed"
-    assert body["document_id"] == ready_paper["document_id"]
+    assert body["document"]["document_id"] == ready_paper["document_id"]
     assert body["chunk_count"] == 2
 
     db_session.expire_all()
@@ -267,9 +329,7 @@ def test_duplicate_chunk_indices_are_rejected_before_persistence(
 ):
     bundle.ingestion.duplicate_chunk_index = True
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "failed"
     assert body["error"].startswith("duplicate_chunk_index:")
     assert body["chunk_count"] == 0
@@ -281,9 +341,9 @@ def test_get_paper_exposes_parser_metadata_and_warnings(client, bundle):
     bundle.ingestion.parser_version = "1.24"
     bundle.ingestion.warnings = ["toc_missing"]
 
-    added = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert added.status_code == 200
-    detail = client.get(f"/api/v1/library/papers/{added.json()['paper_id']}")
+    _added, settled = _post_and_settle(client, {"external_id": "2401.00001"})
+    assert settled["status"] == "ready"
+    detail = client.get(f"/api/v1/library/papers/{settled['paper_id']}")
     assert detail.status_code == 200
     document = detail.json()["document"]
     assert document["parser_name"] == "pymupdf"
@@ -318,9 +378,12 @@ def test_persistence_failure_rolls_back_replacement(
 
     monkeypatch.setattr(LibraryService, "_new_chunk", fail_persistence)
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 500
-    assert response.json()["error"]["code"] == "persistence_failed"
+    # Persistence failures are retryable job failures: after the attempt
+    # budget is exhausted the paper settles as failed (never a 500 here,
+    # and the previous document survives every rolled-back attempt).
+    _response, settled = _post_and_settle(client, {"external_id": "2401.00001"})
+    assert settled["status"] == "failed"
+    assert settled["error"].startswith("persistence_failed:")
 
     db_session.expire_all()
     document = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
@@ -337,9 +400,9 @@ def test_persistence_failure_rolls_back_replacement(
 
 
 def test_document_and_chunks_share_embedding_metadata(client, bundle, db_session):
-    added = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert added.status_code == 200
-    paper_id = uuid.UUID(added.json()["paper_id"])
+    _response, settled = _post_and_settle(client, {"external_id": "2401.00001"})
+    assert settled["status"] == "ready"
+    paper_id = uuid.UUID(settled["paper_id"])
 
     db_session.expire_all()
     document = db_session.scalar(select(Document).where(Document.paper_id == paper_id))
@@ -387,8 +450,9 @@ def test_discovery_runs_without_holding_a_row_lock(client, bundle):
     finally:
         event.remove(Session, "do_orm_execute", record)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
     assert locks_when_discovery_ran == [[]]
+    wait_for_paper(client, response.json()["paper_id"])
 
 
 def test_locked_query_refreshes_state_changed_by_another_session(
@@ -403,7 +467,6 @@ def test_locked_query_refreshes_state_changed_by_another_session(
     """
 
     from app.db import Base, create_engine_and_session_factory
-    from app.errors import PaperProcessingError
 
     engine, factory = create_engine_and_session_factory(
         f"sqlite:///{tmp_path / 'concurrent.db'}"
@@ -439,12 +502,29 @@ def test_locked_query_refreshes_state_changed_by_another_session(
         # The identity-mapped object in session A is still stale...
         assert loaded.status == "failed"
 
-        with pytest.raises(PaperProcessingError):
-            LibraryService(session_a, bundle.app_services(), settings).add_paper(
-                "2401.00001"
-            )
-        # ...and no second ingestion was started.
-        assert len(bundle.ingestion.calls) == 0
+        # The locked re-check must see session B's processing row: with no
+        # active job it is orphaned work, so exactly one recovery job is
+        # enqueued (not a second concurrent ingestion of a claimed paper).
+        import time
+
+        response = LibraryService(session_a, bundle.app_services(), settings).add_paper(
+            "2401.00001"
+        )
+        assert response.status == "queued"
+        assert response.job_id is not None
+        deadline = time.monotonic() + 10
+        db_session = factory()
+        try:
+            while time.monotonic() < deadline:
+                db_session.expire_all()
+                if db_session.get(Paper, paper_id).status == "ready":
+                    break
+                time.sleep(0.02)
+            else:  # pragma: no cover - convergence guard
+                raise AssertionError("paper did not settle to ready")
+        finally:
+            db_session.close()
+        assert len(bundle.ingestion.calls) == 1
         session_a.close()
     finally:
         engine.dispose()
@@ -518,12 +598,10 @@ def test_reprocessing_with_an_outdated_parser_version_replaces_the_document(
     paper.status = "failed"
     db_session.commit()
 
-    response = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
-    assert response.status_code == 200, response.text
-    body = response.json()
+    _response, body = _post_and_settle(client, {"external_id": "2401.00001"})
     assert body["status"] == "ready"
     # The stale document is not reused: a new one is created.
-    assert body["document_id"] != ready_paper["document_id"]
+    assert body["document"]["document_id"] != ready_paper["document_id"]
 
     db_session.expire_all()
     stored = db_session.scalar(select(Document).where(Document.paper_id == paper.id))
@@ -550,12 +628,10 @@ def test_force_false_keeps_the_reuse_behavior(client, ready_paper, bundle):
 def test_force_reprocesses_a_ready_paper_in_place(
     client, ready_paper, bundle, db_session
 ):
-    response = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "2401.00001", "force": True},
+    response, body = _post_and_settle(
+        client, {"external_id": "2401.00001", "force": True}
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
+    assert response.status_code == 202, response.text
     assert body["status"] == "ready"
     assert body["paper_id"] == ready_paper["paper_id"]
     assert len(bundle.ingestion.calls) == 2
@@ -584,15 +660,12 @@ def test_force_with_new_parser_version_replaces_document_and_stales_answers(
     )
 
     bundle.ingestion.parser_version = "2.0"
-    response = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "2401.00001", "force": True},
+    _response, body = _post_and_settle(
+        client, {"external_id": "2401.00001", "force": True}
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
     assert body["status"] == "ready"
     assert body["paper_id"] == ready_paper["paper_id"]
-    assert body["document_id"] != ready_paper["document_id"]
+    assert body["document"]["document_id"] != ready_paper["document_id"]
 
     db_session.expire_all()
     new_chunk_ids = set(
@@ -627,12 +700,9 @@ def test_forced_failure_preserves_previous_document_chunks_and_answer(
     )
 
     bundle.ingestion.error = IngestionError("boom", code="extraction_failed")
-    response = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "2401.00001", "force": True},
+    _response, body = _post_and_settle(
+        client, {"external_id": "2401.00001", "force": True}
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
     assert body["status"] == "failed"
     assert body["paper_id"] == ready_paper["paper_id"]
 
@@ -663,12 +733,10 @@ def test_force_rebuilds_a_ready_paper_with_a_stale_index_version(
     refused = client.post("/api/v1/library/papers", json={"external_id": "2401.00001"})
     assert refused.status_code == 422
 
-    forced = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "2401.00001", "force": True},
+    _forced, settled = _post_and_settle(
+        client, {"external_id": "2401.00001", "force": True}
     )
-    assert forced.status_code == 200, forced.text
-    assert forced.json()["status"] == "ready"
+    assert settled["status"] == "ready"
     db_session.expire_all()
     assert (
         db_session.get(Paper, uuid.UUID(ready_paper["paper_id"])).index_version
@@ -676,18 +744,19 @@ def test_force_rebuilds_a_ready_paper_with_a_stale_index_version(
     )
 
 
-def test_force_while_processing_returns_conflict(
+def test_force_while_processing_without_job_recovers(
     client, ready_paper, bundle, db_session
 ):
+    # Orphaned processing (no active job) is recoverable even with force;
+    # the 409 case is a forced re-ingest while a job is actually active
+    # (covered by the ingestion-job tests).
     paper = db_session.get(Paper, uuid.UUID(ready_paper["paper_id"]))
     paper.status = "processing"
     paper.processing_started_at = datetime.now(UTC)
     db_session.commit()
 
-    response = client.post(
-        "/api/v1/library/papers",
-        json={"external_id": "2401.00001", "force": True},
+    _response, settled = _post_and_settle(
+        client, {"external_id": "2401.00001", "force": True}
     )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "paper_processing"
-    assert len(bundle.ingestion.calls) == 1
+    assert settled["status"] == "ready"
+    assert len(bundle.ingestion.calls) == 2

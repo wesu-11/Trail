@@ -12,6 +12,8 @@ describe('getApi', () => {
       'health',
       'discovery',
       'addLibraryPaper',
+      'getIngestionJob',
+      'retryLibraryPaper',
       'listLibrary',
       'getPaper',
       'deleteLibraryPaper',

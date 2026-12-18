@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 from app.interfaces import RetrievalError, RetrievedChunk
 from app.models import Chunk
-from sqlalchemy import Float, bindparam, func, or_, select
+from sqlalchemy import Float, bindparam, func, or_, select, text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger("trail.rag.retrieval")
@@ -203,7 +204,10 @@ class PgVectorRetriever:
                 code="missing_index_version",
                 retryable=False,
             )
+        embed_started = time.perf_counter()
         vector = self._embed(question)
+        embed_ms = int((time.perf_counter() - embed_started) * 1000)
+        db_started = time.perf_counter()
         session = self.session_factory()
         try:
             dialect = session.get_bind().dialect.name
@@ -217,7 +221,20 @@ class PgVectorRetriever:
                 ranked = self._python_cosine(
                     session, ids, index_version, pool_limit, vector
                 )
-            return _apply_table_policy(ranked, question, limit)
+            selected = _apply_table_policy(ranked, question, limit)
+            # Stage split for Ask diagnostics: embedding vs database work.
+            # The question text is never logged.
+            logger.info(
+                "retrieval_timing paper_id=%s embed_ms=%d db_ms=%d ranked=%d "
+                "candidates=%d papers=%d",
+                ids[0] if ids else "-",
+                embed_ms,
+                int((time.perf_counter() - db_started) * 1000),
+                len(ranked),
+                len(selected),
+                len(ids),
+            )
+            return selected
         except RetrievalError:
             raise
         except Exception as exc:  # noqa: BLE001 - database errors become retrieval errors
@@ -295,12 +312,36 @@ class PgVectorRetriever:
         limit: int,
         vector: list[float],
     ) -> list[RetrievedChunk]:
-        statement = build_postgres_statement(paper_ids, index_version, limit, vector)
+        # The caller already widened ``limit`` for table policy. Keep SQL
+        # output bounded to that pool; widen the HNSW graph search separately
+        # because PostgreSQL applies paper/version filters after ANN scanning.
+        candidate_limit = limit
+        ef_search = max(100, candidate_limit * 10)
+
+        # ef_search is supported by all pgvector HNSW versions. This setting
+        # is local to this transaction and does not leak to other requests
+        # using the pooled connection.
+        session.execute(
+            text("SELECT set_config('hnsw.ef_search', :ef_search, true)"),
+            {"ef_search": str(ef_search)},
+        )
+        # pgvector 0.8+ continues the HNSW scan when SQL filters discard
+        # candidates. Older versions ignore this custom setting and retain
+        # the widened ef_search behavior above.
+        session.execute(
+            text("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)")
+        )
+
+        statement = build_postgres_statement(
+            paper_ids, index_version, candidate_limit, vector
+        )
         results: list[RetrievedChunk] = []
         for chunk, distance in session.execute(statement):
             # ``<=>`` is cosine distance; expose cosine similarity.
             results.append(_to_retrieved(chunk, 1.0 - float(distance)))
-        return results
+
+        # After filtering, truncate to the requested limit.
+        return results[:limit]
 
     def _python_cosine(
         self,

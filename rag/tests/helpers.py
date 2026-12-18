@@ -11,7 +11,7 @@ import math
 import uuid
 from typing import Any
 
-from app.interfaces import DiscoveryPaper, RetrievedChunk
+from app.interfaces import ChunkDraft, DiscoveryPaper, IngestionResult, RetrievedChunk
 
 DIMENSION = 384
 
@@ -73,6 +73,73 @@ class StubIngestion:
 
     def process(self, request):  # pragma: no cover - not used in these tests
         raise AssertionError("ingestion must not run in retrieval/QA tests")
+
+
+class SettingsMetadataIngestion:
+    """Ingestion double returning result metadata from a plain snapshot.
+
+    Drives forced re-ingestion through the real API and multiprocessing
+    worker in PostgreSQL integration tests without loading the embedding
+    model.  Snapshot values are copied at construction (plain strings/ints
+    only), so the instance stays picklable for the worker process.
+    """
+
+    def __init__(
+        self,
+        *,
+        embedding_model: str,
+        embedding_revision: str,
+        embedding_dim: int,
+        embedding_normalized: bool,
+        index_version: str,
+        chunking_version: str,
+        texts: list[str],
+    ) -> None:
+        self.embedding_model = embedding_model
+        self.embedding_revision = embedding_revision
+        self.embedding_dim = embedding_dim
+        self.embedding_normalized = embedding_normalized
+        self.index_version = index_version
+        self.chunking_version = chunking_version
+        self.texts = list(texts)
+        self.calls = 0
+
+    def process(self, request) -> IngestionResult:
+        self.calls += 1
+        chunks = [
+            ChunkDraft(
+                chunk_index=index,
+                text=text,
+                embedding=hashed_vector(text, self.embedding_dim),
+                section_path="3 Method",
+                section_level=1,
+                page_start=1,
+                page_end=1,
+                char_start=0,
+                char_end=len(text),
+                token_count=len(text.split()),
+                quality_flags=None,
+                metadata=None,
+            )
+            for index, text in enumerate(self.texts)
+        ]
+        return IngestionResult(
+            storage_path=f"/data/{request.external_id}.pdf",
+            content_hash="c" * 64,
+            chunks=chunks,
+            embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
+            embedding_dim=self.embedding_dim,
+            embedding_normalized=self.embedding_normalized,
+            index_version=self.index_version,
+            chunking_version=self.chunking_version,
+            page_count=1,
+            references=[],
+            warnings=[],
+            processing_time_ms=1,
+            parser_name="stub",
+            parser_version="1",
+        )
 
 
 def make_chunk(

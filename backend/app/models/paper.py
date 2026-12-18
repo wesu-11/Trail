@@ -23,6 +23,7 @@ from app.db import Base, JSONBType
 
 if TYPE_CHECKING:
     from app.models.document import Document
+    from app.models.ingestion_job import IngestionJob
     from app.models.query import Query
     from app.models.session import ResearchSession
 
@@ -50,9 +51,7 @@ class Paper(Base):
     venue: Mapped[str | None] = mapped_column(Text)
     doi: Mapped[str | None] = mapped_column(Text)
     pdf_url: Mapped[str | None] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="processing"
-    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
     error: Mapped[str | None] = mapped_column(Text)
     index_version: Mapped[str] = mapped_column(String(255), nullable=False)
     processing_started_at: Mapped[datetime | None] = mapped_column(
@@ -81,6 +80,10 @@ class Paper(Base):
         back_populates="paper",
         cascade="all, delete-orphan",
     )
+    ingestion_jobs: Mapped[list[IngestionJob]] = relationship(
+        back_populates="paper",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         # One copy of a paper per session: different sessions may each own
@@ -92,7 +95,7 @@ class Paper(Base):
             name="uq_papers_session_source_external_id",
         ),
         CheckConstraint(
-            "status IN ('processing', 'ready', 'failed')",
+            "status IN ('queued', 'processing', 'ready', 'failed')",
             name="status",
         ),
         CheckConstraint(

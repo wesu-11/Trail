@@ -35,6 +35,7 @@ import type {
   DiscoveryResponse,
   DocumentInfo,
   HealthResponse,
+  IngestionJobInfo,
   LibraryItem,
   LibraryResponse,
   PaperDetail,
@@ -152,6 +153,7 @@ describe('backend OpenAPI contract: TypeScript types', () => {
     expectTypeOf<AddPaperResponse>().toEqualTypeOf<SchemaObject<'AddPaperResponse'>>()
     expectTypeOf<LibraryItem>().toEqualTypeOf<SchemaObject<'PaperSummary'>>()
     expectTypeOf<LibraryResponse>().toEqualTypeOf<SchemaObject<'PaperListResponse'>>()
+    expectTypeOf<IngestionJobInfo>().toEqualTypeOf<SchemaObject<'IngestionJobInfo'>>()
     expectTypeOf<DocumentInfo>().toEqualTypeOf<SchemaObject<'DocumentInfo'>>()
     expectTypeOf<PaperDetail>().toEqualTypeOf<SchemaObject<'PaperDetail'>>()
     expectTypeOf<SearchRequest>().toEqualTypeOf<SchemaObject<'SearchRequest'>>()

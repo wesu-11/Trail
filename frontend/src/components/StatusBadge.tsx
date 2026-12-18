@@ -1,6 +1,7 @@
 import type { PaperStatus } from '../api/types'
 
 const styles: Record<PaperStatus, { label: string; text: string; dot: string }> = {
+  queued: { label: 'Queued', text: 'text-amber-200/70', dot: 'animate-pulse bg-amber-300/60' },
   processing: {
     label: 'Processing',
     text: 'text-amber-200/70',

@@ -25,6 +25,7 @@ from rag.evaluation import (
     main,
     ndcg_at_k,
     paper_index_resolver_from_session_factory,
+    precision_at_k,
     recall_at_k,
     reciprocal_rank,
 )
@@ -41,6 +42,8 @@ def _ids(n: int) -> list[str]:
 
 def _case(**overrides) -> EvaluationCase:
     paper_id = overrides.pop("paper_id", str(uuid.uuid4()))
+    overrides.setdefault("annotation_status", "human_verified")
+    overrides.setdefault("answerability_status", "human_verified")
     return EvaluationCase(
         case_id=overrides.pop("case_id", "case-1"),
         paper_id=paper_id,
@@ -71,6 +74,59 @@ def test_recall_at_k_and_reciprocal_rank():
     assert reciprocal_rank(retrieved, {a, b}) == pytest.approx(0.5)
     assert reciprocal_rank(retrieved, {"missing"}) == pytest.approx(0.0)
     assert reciprocal_rank(retrieved, set()) is None
+    assert precision_at_k(retrieved, {a, b}, 2) == pytest.approx(0.5)
+    assert precision_at_k(retrieved, {a, b}, 10) == pytest.approx(0.2)
+    assert precision_at_k(retrieved, set(), 10) is None
+
+
+def test_needs_review_labels_do_not_enter_metrics():
+    chunk = _ids(1)[0]
+    case = EvaluationCase.from_dict(
+        {
+            "case_id": "provisional",
+            "paper_identifier": "2401.00001",
+            "question": "What is stated?",
+            "annotation_status": "needs_review",
+            "judgments": [{"chunk_id": chunk, "relevance": 1}],
+        }
+    )
+    report = evaluate_observations(
+        [case],
+        [
+            {
+                "case_id": "provisional",
+                "retrieved_chunk_ids": [chunk],
+            }
+        ],
+    )
+    assert report.cases[0].recall_at_10 is None
+    assert report.summary["cases_with_relevance_judgments"] == 0
+    assert case.paper_id == "2401.00001"
+
+
+def test_unreviewed_answerability_does_not_enter_abstention_metrics():
+    case = EvaluationCase.from_dict(
+        {
+            "case_id": "unreviewed-answerability",
+            "paper_identifier": "2401.00001",
+            "question": "Is this answerable?",
+            "expected_answerability": "unanswerable",
+            "answerability_status": "needs_review",
+        }
+    )
+    report = evaluate_observations(
+        [case],
+        [
+            {
+                "case_id": case.case_id,
+                "retrieved_chunk_ids": [],
+                "insufficient_evidence": True,
+            }
+        ],
+    )
+    assert report.cases[0].observed_insufficient_evidence is True
+    assert report.cases[0].abstention_outcome is None
+    assert report.summary["abstention_evaluated_cases"] == 0
 
 
 def test_ndcg_at_k_uses_graded_judgments():
@@ -184,18 +240,23 @@ def test_offline_scoring_citation_claim_and_abstention_metrics():
                     claim_text="The dropout rate is 0.5.",
                 ),
             ),
+            annotation_status="human_verified",
+            answerability_status="human_verified",
         ),
         EvaluationCase(
             case_id="unanswerable",
             paper_id=paper,
             question="What is the headline revenue?",
             expected_abstention=True,
+            answerability_status="human_verified",
         ),
         EvaluationCase(
             case_id="false-abstention",
             paper_id=paper,
             question="What optimizer was used?",
             judgments=(RelevanceJudgment(good, 1),),
+            annotation_status="human_verified",
+            answerability_status="human_verified",
         ),
     ]
     observations = [
@@ -323,6 +384,8 @@ def test_harness_runs_end_to_end_with_fake_generator():
                 claim_text="The dropout rate is 0.5.",
             ),
         ),
+        annotation_status="human_verified",
+        answerability_status="human_verified",
     )
     report = harness.run([case])
     result = report.cases[0]
@@ -349,6 +412,8 @@ def test_harness_retrieval_only_needs_no_generator_and_makes_no_llm_call():
         paper_id=str(paper_id),
         question="What dropout rate was used?",
         judgments=(RelevanceJudgment(str(chunk.chunk_id), 1),),
+        annotation_status="human_verified",
+        answerability_status="human_verified",
     )
     result = harness.run([case]).cases[0]
     assert result.recall_at_10 == pytest.approx(1.0)
@@ -357,6 +422,19 @@ def test_harness_retrieval_only_needs_no_generator_and_makes_no_llm_call():
     assert result.claim_support is None
     assert result.observed_insufficient_evidence is None
     assert result.error is None
+
+
+def test_harness_rejects_paper_index_version_stale_against_configured_current():
+    retriever = FakeRetriever([])
+    harness = EvaluationHarness(
+        retriever=retriever,
+        paper_index_resolver=lambda _paper_id: "paper-v3",
+        metadata={"index_version": "current-v4"},
+    )
+    result = harness.run([_case()]).cases[0]
+    assert result.error is not None
+    assert "stale index version" in result.error
+    assert retriever.calls == []
 
 
 def test_harness_missing_credentials_are_errors_not_abstentions():
@@ -373,6 +451,8 @@ def test_harness_missing_credentials_are_errors_not_abstentions():
         paper_id=str(paper_id),
         question="What dropout rate was used?",
         judgments=(RelevanceJudgment(str(chunk.chunk_id), 1),),
+        annotation_status="human_verified",
+        answerability_status="human_verified",
     )
     report = harness.run([case])
     result = report.cases[0]
@@ -397,7 +477,7 @@ def test_paper_resolver_is_read_only():
     class StubSession:
         def get(self, model, key):
             assert key == paper_uuid
-            return SimpleNamespace(index_version="idx-from-library")
+            return SimpleNamespace(id=key, index_version="idx-from-library")
 
         def rollback(self):
             calls["rollback"] += 1
@@ -412,7 +492,7 @@ def test_paper_resolver_is_read_only():
             calls["add"] += 1
 
     resolver = paper_index_resolver_from_session_factory(lambda: StubSession())
-    assert resolver(str(paper_uuid)) == "idx-from-library"
+    assert resolver(str(paper_uuid)).index_version == "idx-from-library"
     assert calls == {"commit": 0, "rollback": 1, "close": 1, "add": 0}
 
 
@@ -426,6 +506,7 @@ def test_report_exports_json_and_markdown(tmp_path):
         paper_id=str(uuid.uuid4()),
         question="What | dropout?",
         judgments=(RelevanceJudgment(chunk, 1),),
+        annotation_status="human_verified",
     )
     report = evaluate_observations(
         [case],
@@ -472,6 +553,7 @@ def test_cli_offline_mode_writes_reports(tmp_path):
                     "paper_id": paper,
                     "question": "Q?",
                     "relevant_chunk_ids": [chunk],
+                    "annotation_status": "human_verified",
                 }
             ]
         ),

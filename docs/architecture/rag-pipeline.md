@@ -417,7 +417,7 @@ Alternatives and trade-offs:
 - Model self-report only: cheap but unreliable.
 - ID plus quote matching: cheap, deterministic, catches fabricated IDs/quotes; does not catch misattribution where a real quote supports a different claim.
 - Entailment/NLI or LLM judge: can catch some misattribution, but has false positives/negatives and needs calibration. Later.
-- Regeneration/repair: can improve results, but adds latency/complexity. Later.
+- Regeneration/repair: one bounded repair attempt for partially validated answers, with every repaired claim revalidated by the same citation checker and merged only when verified. It adds one provider call only when claims were rejected.
 - Human review: accurate but not scalable; useful for evaluation.
 
 Recommendation: ID plus quote matching in the first version. Document the misattribution limitation. Do not claim factual truth verification; this verifies citation form and quote presence.
@@ -453,7 +453,7 @@ Rules:
 10. Insufficient answer. If no claim is valid, return `verification_status = "insufficient"`, a clear message, no citations, and optionally the retrieved chunk IDs/sources for debugging. Do not fabricate an answer.
 11. Storage. Store checked citations, including unsupported ones for audit, with `support_status`. Return only verified citations. Store the validated claims and dropped-claim count in `answer_json`.
 12. Prompt injection. Retrieved text is untrusted. The schema and ID/quote checks still apply. The model has no tools and cannot cite a chunk outside the retrieved set. This reduces but does not eliminate prompt-injection risk.
-13. No regeneration in the first version. If validation fails, return partial/insufficient. Regeneration or repair is a later improvement.
+13. Bounded repair. If validation is partial (some claims verified, some rejected), make at most one repair generation using the original evidence, the previous response and the precise rejection reasons. Revalidate every repaired claim and citation with the same checker, preserve already verified claims, and merge only verified repaired claims. Never accept a claim because the model generated it during repair, never repair provider failures, safety blocks or abstentions, and keep the single persistence point so repair cannot duplicate rows. If repair fails or adds nothing, return the original partial/insufficient result.
 
 ## 16. Stage 12: Evaluation
 
