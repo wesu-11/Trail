@@ -1,33 +1,27 @@
 # Trail
 
-A research intelligence platform for discovering academic papers, searching their contents, and asking questions with verifiable citations.
+**Trail is a research intelligence platform for discovering academic papers, exploring their contents, and asking questions with evidence-backed answers.**
 
-## Deployment
+It brings paper discovery, PDF processing, semantic search, and retrieval-augmented question answering into one workflow.
 
-**Live application:** [Trail](https://trail-8hu.pages.dev)
+## Live Demo
 
-| Component | Deployment |
-|---|---|
-| Frontend | Cloudflare Pages |
-| API | FastAPI on Railway |
-| Database | Supabase PostgreSQL + pgvector |
-| Paper files | Railway persistent volume |
-| Production API routing | Cloudflare Pages Function proxy |
+[https://trail-8hu.pages.dev](https://trail-8hu.pages.dev)
 
-In production, the frontend sends same-origin `/api/*` requests. A Cloudflare Pages Function forwards them to Railway using the server-side `TRAIL_API_ORIGIN` variable. This keeps the session cookie first-party in the browser.
+## What Trail Does
 
-## Features
-
-- **arXiv discovery:** Search papers and view their metadata and abstracts.
-- **Paper library:** Add papers, track ingestion, retry failed processing, and delete papers.
-- **Paper details:** View extracted sections, metadata, and references.
-- **Semantic search:** Find relevant passages within a selected paper.
-- **Single-paper Q&A:** Ask questions and get structured answers with supporting quotes and validated citations.
-- **Private sessions:** Each browser session has its own library without an account. Inactive session data is removed after 24 hours.
+- **Paper discovery:** Search arXiv and explore academic papers through their metadata and abstracts.
+- **Personal library:** Add papers, monitor ingestion status, retry failed processing, and manage your collection.
+- **PDF understanding:** Extract text, identify document structure, parse sections, and preserve metadata and references.
+- **Section-aware chunking:** Split papers into meaningful chunks while retaining their section context.
+- **Semantic search:** Find relevant passages using vector embeddings rather than relying only on keyword matching.
+- **Research Q&A:** Ask questions about individual papers and receive structured answers grounded in retrieved evidence.
+- **Citation validation:** Validate generated claims, source quotes, and chunk references before returning citations.
+- **Private sessions:** Use an anonymous browser session with an isolated paper library. No account is required.
 
 ## Architecture
 
-Trail has two main flows: PDF ingestion and retrieval-augmented question answering.
+Trail has two main workflows: document ingestion and retrieval-augmented question answering.
 
 ```mermaid
 flowchart LR
@@ -113,86 +107,238 @@ flowchart LR
     class PGVector dataStore
 ```
 
-**Ingestion:** A selected arXiv PDF is downloaded, parsed with pdfplumber/pypdf, normalized, and split into section-aware chunks. Sentence Transformers generates `all-MiniLM-L6-v2` embeddings, which are stored with chunk metadata in PostgreSQL/pgvector.
+### Document Ingestion
 
-**Question answering:** The question is embedded with the same model. pgvector retrieves relevant chunks from the selected paper; the context builder prepares them for Gemini. The generated answer is structured, then validated against retrieved chunk IDs and source quotes before citations are returned.
+A user discovers and selects a paper. Trail retrieves its PDF, extracts and normalizes its text, identifies document sections, and creates section-aware chunks.
 
-## Technology stack
+Sentence Transformers generates embeddings for those chunks, which are stored alongside their metadata in PostgreSQL with pgvector.
+
+Ingestion uses a persistent job queue with retries, leases, and recovery mechanisms.
+
+### Retrieval and Question Answering
+
+When a user asks a question, Trail embeds the query and retrieves relevant chunks from the selected paper using vector similarity.
+
+The retrieved evidence is assembled into a bounded context and passed to Google Gemini. The generated response is structured into claims and supporting quotes.
+
+Trail's citation validation layer checks generated claims against retrieved chunk IDs and source quotes before returning the answer.
+
+## Screenshots
+
+### Paper Discovery
+
+![Paper Discovery](docs/screenshots/discovery.png)
+
+### Paper Library
+
+![Paper Library](docs/screenshots/library.png)
+
+### Semantic Search
+
+![Semantic Search](docs/screenshots/search.png)
+
+### Research Q&A
+
+![Research Q&A](docs/screenshots/ask.png)
+
+## Technology Stack
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS 4 |
-| API | Python 3.12, FastAPI, Pydantic |
+| Frontend | React, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS |
+| Backend | Python 3.12, FastAPI, Pydantic |
 | Database | PostgreSQL, pgvector, SQLAlchemy, Alembic |
-| PDF processing | pdfplumber, pypdf |
-| Embeddings | Sentence Transformers, `all-MiniLM-L6-v2` |
-| RAG | Semantic retrieval, context building, Gemini generation, citation validation |
-| Testing and quality | Pytest, Vitest, Oxlint, Ruff |
+| PDF Processing | pdfplumber, pypdf |
+| Embeddings | Sentence Transformers, all-MiniLM-L6-v2 |
+| Generation | Google Gemini API |
+| Testing | Pytest, Vitest, Oxlint, Ruff |
 
-## Session isolation
+## Local Setup
 
-Trail has no login or user accounts. The backend issues an HttpOnly browser-session cookie and scopes each library, paper, document, chunk, search, question, answer, and citation to that session. A new browser session starts with an empty library. Sessions inactive for 24 hours are cleaned up, and deleting a paper removes its associated records.
+Trail is designed to run locally with its complete application workflow: frontend, API, database, PDF ingestion, embeddings, semantic retrieval, and question answering.
 
-## Local setup
+### Prerequisites
 
-**Requirements:** Python 3.12, Node.js 22.12+, PostgreSQL with the pgvector extension, and a Gemini API key.
+- Python 3.12
+- Node.js 22.12 or newer
+- PostgreSQL with the pgvector extension
+- Google Gemini API key
 
-1. Create a PostgreSQL database and enable the `vector` extension.
-2. From the repository root, create the Python environment and install backend dependencies:
-
-   ```bash
-   python3.12 -m venv .venv
-   source .venv/bin/activate
-   pip install -r backend/requirements.txt
-   cp .env.example .env
-   ```
-
-3. Set `DATABASE_URL` and `GEMINI_API_KEY` in `.env`, then run migrations and start FastAPI:
-
-   ```bash
-   alembic -c backend/alembic.ini upgrade head
-   PYTHONPATH=backend:. uvicorn app.main:app --reload --port 8000
-   ```
-
-4. In another terminal, install and start the frontend:
-
-   ```bash
-   cd frontend
-   npm install
-   cp .env.example .env
-   npm run dev
-   ```
-
-Local Vite development calls FastAPI directly at `http://localhost:8000`. Set `VITE_API_BASE_URL` in `frontend/.env` to override it. The Cloudflare Pages proxy is used only in production.
-
-API documentation: [localhost:8000/docs](http://localhost:8000/docs).
-
-## Production configuration
-
-- **Cloudflare Pages:** root directory `frontend`, build command `npm run build`, output directory `dist`.
-- **Pages runtime variable:** set `TRAIL_API_ORIGIN=https://trail-production-a18e2cdd.up.railway.app` in the Production environment. This is server-side and must not use a `VITE_` prefix.
-- **Railway:** configure `DATABASE_URL`, `GEMINI_API_KEY`, `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, and `DATA_DIR`. Keep the persistent volume mounted at the configured data directory.
-- **Supabase:** hosts PostgreSQL with pgvector.
-
-Redeploy Pages after changing its runtime variable. Production browser requests should use `https://trail-8hu.pages.dev/api/...`, not the Railway URL directly.
-
-## Tests
-
-Run from the repository root unless noted:
+### 1. Clone the Repository
 
 ```bash
-# Frontend
+git clone https://github.com/wesu-11/Trail.git
+cd Trail
+```
+
+### 2. Set Up PostgreSQL
+
+Create a database:
+
+```bash
+createdb trail
+```
+
+Enable pgvector in the `trail` database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+The extension must be installed and available on your PostgreSQL server. Run the SQL as a database administrator if your application user does not have permission to create extensions.
+
+### 3. Set Up the Backend
+
+Create a Python virtual environment:
+
+```bash
+python3.12 -m venv .venv
+```
+
+Activate it:
+
+```bash
+# Bash / Zsh
+source .venv/bin/activate
+
+# Fish
+source .venv/bin/activate.fish
+```
+
+Install backend dependencies:
+
+```bash
+python -m pip install -r backend/requirements.txt
+```
+
+Copy the environment template:
+
+```bash
+cp .env.example .env
+```
+
+Configure the root `.env` file:
+
+```env
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/trail
+
+GEMINI_API_KEY=your_gemini_api_key
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.5-flash-lite
+
+ENVIRONMENT=development
+CORS_ORIGINS=http://localhost:5173
+
+DATA_DIR=./data
+```
+
+Replace the database credentials and Gemini API key with your own values. Never commit your `.env` file.
+
+### 4. Run Database Migrations
+
+From the repository root:
+
+```bash
+alembic -c backend/alembic.ini upgrade head
+```
+
+This initializes the local database using the project's migration history.
+
+### 5. Start the Backend
+
+```bash
+PYTHONPATH=backend:. uvicorn app.main:app --reload --port 8000
+```
+
+For Fish shell, use:
+
+```fish
+env PYTHONPATH="backend:." uvicorn app.main:app --reload --port 8000
+```
+
+The backend will be available at:
+
+- API: http://localhost:8000
+- Interactive API documentation: http://localhost:8000/docs
+- Health: http://localhost:8000/api/v1/health
+
+### 6. Set Up and Start the Frontend
+
+Open another terminal:
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+The frontend will be available at:
+
+http://localhost:5173
+
+During local development, Vite communicates directly with FastAPI at `http://localhost:8000`. The backend URL can be changed using `VITE_API_BASE_URL` in `frontend/.env`.
+
+### Local Development Notes
+
+- The first embedding operation downloads the Sentence Transformers model weights. An internet connection is required.
+- Paper files and cached model weights are stored under `DATA_DIR`.
+- PostgreSQL and pgvector must be running before starting the backend.
+- Each new browser session starts with its own empty library.
+- Session data is cleaned up after 24 hours of inactivity.
+- A Gemini API key is required for question generation.
+
+## Running Tests
+
+Run commands from the repository root unless noted.
+
+**Frontend**
+
+```bash
 cd frontend
 npm test
 npm run lint
+npm run typecheck
 npm run build
+```
 
-# Backend and RAG
+**Backend**
+
+```bash
 cd ..
 python -m pytest backend
-python -m pytest rag --ignore=rag/tests/test_real_paper_integration.py
+```
+
+**RAG**
+
+```bash
+cd rag
+python -m pytest --ignore=tests/test_real_paper_integration.py
+cd ..
+```
+
+**Code Quality**
+
+```bash
 python -m ruff check backend rag
 python -m ruff format --check backend rag
 ```
 
-PostgreSQL integration tests use a disposable database configured with `TRAIL_TEST_DATABASE_URL`.
+PostgreSQL integration tests use a disposable database configured through `TRAIL_TEST_DATABASE_URL`.
+
+## Deployment
+
+The hosted application uses:
+
+| Component | Service |
+|---|---|
+| Frontend | Cloudflare Pages |
+| Backend API | Railway |
+| Database | Supabase PostgreSQL + pgvector |
+| Persistent paper storage | Railway Volume |
+
+The production frontend communicates with the Railway API through a Cloudflare Pages Function proxy.
+
+---
+
+**Trail — from paper discovery to evidence-backed research.**
